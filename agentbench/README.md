@@ -75,3 +75,26 @@ npm install --no-audit --no-fund --no-package-lock
 # With PROFILE=max running, six tickets extend through roughly one million tokens.
 ../agentbench/node_modules/node/bin/node agent.mjs abl-max 1048576
 ```
+
+## DFlash2 draft-length experiment
+
+Use a dedicated GPU host and an idle endpoint. From the repository root on Thor, prepare the edited weights with `python3 fetch.py --abl` and `MODEL=abl ./muse thor vision`. Start one server per draft length. The runner expects the same number in its argument and the server configuration. Check the actual launch command because the API model name does not include the draft length.
+
+```bash
+MODEL=abl PROFILE=parallel KERNEL=dual BATCH_TOKENS=2048 DRAFT_TOKENS=15 ./muse thor serve
+```
+
+On the harness host in `agentbench/`, after setup, use the commands below. A run executes six sessions sequentially, then eleven with four workers. Grading uses the same restored tests as the main benchmark. The runner refuses to reuse an existing phase directory. Prepare a fresh server for each value.
+
+```bash
+.venv/bin/python dflash.py --run 15
+# Repeat with 4, 7 and 10, changing the server setting as well.
+.venv/bin/python dflash.py --report results/dflash
+```
+
+To check the published data without a GPU, use the following commands in `agentbench/`. Regrading needs Docker and the setup fixtures. Reporting uses only Python.
+
+```bash
+.venv/bin/python dflash.py --report ../results/dflash
+.venv/bin/python dflash.py --regrade ../results/dflash
+```

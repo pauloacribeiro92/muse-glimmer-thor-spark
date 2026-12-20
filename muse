@@ -8,6 +8,8 @@ action=${2:-}
 variant=${MODEL:-stock}
 kernel=${KERNEL:-dual}
 profile=${PROFILE:-short}
+draft=${DRAFT_TOKENS:-15}
+case $draft in 4|7|10|15) ;; *) echo 'DRAFT_TOKENS must be 4, 7, 10 or 15' >&2; exit 2 ;; esac
 port=${PORT:-18003}
 rows=${MARLIN_MAX_ROWS:-64}
 case $rows in 32|64|128|256|512) ;; *) echo "Invalid row cutoff" >&2; exit 2 ;; esac
@@ -48,14 +50,15 @@ if [[ $action == vision ]]; then
 fi
 case $profile in
  short) ctx=32768; slots=2; kv=2147483648; mode=(--language-model-only) ;;
- long|max)
+ long|max|parallel)
   # Only the 13 global-attention layers grow with context: 6 GiB holds ~436K
   # tokens and 15 GiB ~1.16M (vLLM "GPU KV cache size" on Thor).
   ctx=409600; slots=1; kv=6442450944
   [[ $profile == max ]] && { ctx=1048576; kv=16106127360; }
+  [[ $profile == parallel ]] && { ctx=1048576; slots=4; kv=34359738368; }
   mode=(--limit-mm-per-prompt '{"image":1,"video":0}' --skip-mm-profiling)
   cmd+=(-v "$root/overlay/$vision:/model/$vision:ro") ;;
- *) echo 'PROFILE must be short, long or max' >&2; exit 2 ;;
+ *) echo 'PROFILE must be short, long, max or parallel' >&2; exit 2 ;;
 esac
 if [[ ${DRY_RUN:-0} != 1 ]]; then
  test -f "$root/overlay/muse_glimmer.py" && test -s "$model/$vision" && test -s "$root/models/draft/model.safetensors" || {
@@ -87,9 +90,14 @@ case ${PREFIX_CACHE:-1} in
 esac
 case ${KV_GIB:-default} in
  default) ;;
- 18) kv=19327352832 ;;
+ 18)
+    [[ $profile != parallel ]] || { echo "parallel uses 32 GiB of shared KV" >&2; exit 2; }
+    kv=19327352832 ;;
  *) echo "Use the profile default or KV_GIB=18 for historical runs" >&2; exit 2 ;;
 esac
+graph=$(( slots * (draft + 1) ))
+if (( graph < 32 )); then graph=32; fi
+spec=$(printf '{"method":"dflash","model":"/dflash","num_speculative_tokens":%d}' "$draft")
 verify() {
  run "${cmd[@]}" --network none --entrypoint python3 "$image" /recipe/profile_linear.py --verify
 }
@@ -113,5 +121,5 @@ run "${cmd[@]}" --network host --name "muse15-$platform" -v "$root/models/draft:
  "${mode[@]}" --reasoning-parser muse_glimmer --tool-call-parser muse_glimmer --enable-auto-tool-choice \
  --disable-flashinfer-autotune --kernel-config.linear_backend marlin --gpu-memory-utilization 0.19 \
  --max-model-len "$ctx" --max-num-batched-tokens "$batch" --max-num-seqs "$slots" --kv-cache-memory-bytes "$kv" \
- --max-cudagraph-capture-size 32 "$cache" \
- --speculative-config '{"method":"dflash","model":"/dflash","num_speculative_tokens":15}'
+ --max-cudagraph-capture-size "$graph" "$cache" \
+ --speculative-config "$spec"

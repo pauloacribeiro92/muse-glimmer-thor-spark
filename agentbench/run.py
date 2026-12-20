@@ -306,7 +306,10 @@ async def main():
                 check=True,
             )
             before = await metrics()
-            if before["num_requests_running"] or before["num_requests_waiting"]:
+            shared = os.environ.get("BENCH_SHARED") == "1"
+            if not shared and (
+                before["num_requests_running"] or before["num_requests_waiting"]
+            ):
                 before = None
                 raise RuntimeError("server is busy")
             (out / "before.json").write_text(json.dumps(before))
@@ -395,7 +398,7 @@ async def main():
                 "temperature": temperature,
                 "times": times,
                 "interrupted_turns": interruptions,
-                "delta": {k: after[k] - v for k, v in before.items()},
+                "delta": {} if shared else {k: after[k] - v for k, v in before.items()},
                 "calls": calls,
             }
             (out / "session.json").write_text(json.dumps(result, indent=2))
@@ -409,7 +412,7 @@ async def main():
                 (out / "failed").write_text(f"wall={wall:.3f}\n")
             await asyncio.to_thread(subprocess.run, ["docker", "rm", "-f", name])
             await runner.cleanup()
-            if failed:
+            if failed and not shared:
                 await asyncio.sleep(11)
                 after = await metrics()
                 if not (after["num_requests_running"] or after["num_requests_waiting"]):

@@ -36,7 +36,7 @@ def retain_prefill_weights(layer: torch.nn.Module) -> None:
 
 
 # Keep dispatch inside one op so Dynamo does not specialize a dynamic graph
-# at the threshold. Captured decode graphs always have 16 or 32 rows.
+# at the threshold. Four-way decode graphs can reach 64 rows.
 @torch.library.custom_op("thor_muse::mlp", mutates_args=())
 def project(
     x: torch.Tensor,

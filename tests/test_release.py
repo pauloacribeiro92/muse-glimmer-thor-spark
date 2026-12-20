@@ -36,6 +36,47 @@ class Recipe(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--kv-cache-memory-bytes") + 1], "16106127360")
         self.assertTrue(any("/overlay/model-00005" in part for part in cmd))
 
+    def test_parallel(self):
+        for device in ("thor", "spark"):
+            for draft, graph in ((4, 32), (7, 32), (10, 44), (15, 64)):
+                cmd = launch(device, PROFILE="parallel", MODEL="abl", DRAFT_TOKENS=str(draft))[-1]
+                for key, value in (("--max-model-len", 1048576), ("--max-num-seqs", 4),
+                                   ("--max-num-batched-tokens", 2048),
+                                   ("--max-cudagraph-capture-size", graph),
+                                   ("--kv-cache-memory-bytes", 34359738368)):
+                    self.assertEqual(cmd[cmd.index(key) + 1], str(value))
+                spec = json.loads(cmd[cmd.index("--speculative-config") + 1])
+                self.assertEqual(spec["num_speculative_tokens"], draft)
+        for opts in ({"DRAFT_TOKENS": "0"}, {"KV_GIB": "18"}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                launch("thor", PROFILE="parallel", **opts)
+
+    def test_dflash_report(self):
+        folder = ROOT / "results/dflash"
+        report = subprocess.check_output([sys.executable, ROOT / "agentbench/dflash.py",
+                                          "--report", folder])
+        self.assertEqual(report, (folder / "summary.md").read_bytes())
+        readme = (ROOT / "README.md").read_text()
+        prompts = []
+        for draft in (4, 7, 10, 15):
+            rows = []
+            for phase, count in (("c1", 6), ("c4", 11)):
+                path = folder / f"k{draft}" / phase
+                row = json.loads((path / "measurements.json").read_text())
+                sessions = row["sessions"]
+                self.assertEqual(len(sessions), count)
+                self.assertEqual(row["delta"]["num_preemptions_total"], 0)
+                for name, data in sessions.items():
+                    self.assertTrue(data["passed"])
+                    self.assertFalse(data["test_modified"])
+                    self.assertTrue(list((path / name).glob("*.py")))
+                    prompts.extend(x[0] for x in data["calls"])
+                rows.append(row)
+            serial = sum(r["agent_s"] for r in rows[0]["sessions"].values())
+            self.assertIn(f"| {draft} | {serial:.1f} s | {rows[1]['wall_s']:.1f} s |",
+                          readme.replace("**", ""))
+        self.assertIn(f"{max(prompts):,} tokens", readme)
+
     def test_spark(self):
         check, cmd = launch("spark")
         self.assertIn("--verify", check)

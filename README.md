@@ -26,6 +26,7 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 * **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
 * **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
+* **Four concurrent sessions** ran on one Thor. In a separate Claude Code test, all 68 submissions passed across four DFlash2 draft lengths.
 
 ## How it was measured
 
@@ -97,6 +98,21 @@ Across cache-enabled configurations, measured reuse ranged from 79% to 97% in ag
 
 DFlash2 drafts 15 tokens per step. In agent sessions it accepted 32% of drafted tokens on Polyglot, 34 to 39% on the visual builds and 40 to 47% on the box-office feature: 5.8 to 8.1 tokens per verification step.
 
+### Does a longer draft help?
+
+I ran the edited Muse checkpoint with Claude Code on two fixed sets of Aider exercises. The first set ran one exercise at a time. Four workers shared the server for the second set. Each of the 17 exercises ran once per draft length. All 68 submitted solutions passed the restored upstream tests, with zero recorded preemptions.
+
+| Draft tokens | Six serial exercises, summed agent time | Eleven exercises with four workers, elapsed phase time |
+|---:|---:|---:|
+| 4 | 252.7 s | 221.0 s |
+| 7 | 222.4 s | **174.4 s** |
+| 10 | 209.5 s | 197.4 s |
+| 15 | **191.7 s** | 184.2 s |
+
+Compare down each column. The four-worker time includes launching containers and waiting for counters. The serial column excludes that overhead. Fifteen remains the default. Seven had the shortest parallel run here, about 10 seconds ahead of fifteen. Output lengths and tool calls varied. On the serial set, a single exercise (dominoes) accounts for more than the gap between 15 and 10.
+
+The [measurements and solutions](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/dflash) include both timing definitions. The longest individual prompt was 25,926 tokens. The 1,048,576-token limit describes the server configuration. Full-window retrieval remains untested.
+
 ## Memory
 
 Keeping both weight layouts costs about 11 GiB. The old long profile also reserved 18 GiB of KV cache, which vLLM reported as 1.31M tokens for a 409,600-token window. Only Glimmer's 13 global-attention layers grow with context. The 39 sliding-window layers keep a fixed window, so 6 GiB is enough:
@@ -108,6 +124,7 @@ Keeping both weight layouts costs about 11 GiB. The old long profile also reserv
 | Mixed, default long | 31.6 GiB | 6 GiB | 37.6 GiB | — |
 | Marlin, default long | 20.6 GiB | 6 GiB | 26.6 GiB | — |
 | Mixed, max | 31.6 GiB | 15 GiB | 46.6 GiB | — |
+| Mixed, parallel | 31.6 GiB | 32 GiB | 63.6 GiB | — |
 
 The sums exclude activations, graph buffers and runtime overhead. A dash means no full 34-exercise run with that reservation.
 
@@ -150,8 +167,11 @@ The default is [Meta's NVFP4 checkpoint](https://huggingface.co/meta-models/Muse
 | `./muse "$DEVICE" serve` | 32,768 | 2 GiB | text only, 2 parallel requests |
 | `PROFILE=long ./muse "$DEVICE" serve` | 409,600 | 6 GiB | text and one image |
 | `PROFILE=max ./muse "$DEVICE" serve` | 1,048,576 | 15 GiB | starts and answers on Thor, no long-context quality run yet |
+| `PROFILE=parallel ./muse "$DEVICE" serve` | 1,048,576 per request | 32 GiB shared | up to 4 active sequences |
 
-Run `./muse "$DEVICE" vision` once before the long or max profile. The CPU conversion expands only the shared vision shard into a separate BF16 overlay for this vLLM loader. Original files stay intact. The shorter profile is text only. If the runtime reports insufficient free CUDA memory, release other GPU workloads first. The launcher does not clear host caches.
+For the four-worker run on Thor, select `MODEL=abl PROFILE=parallel DRAFT_TOKENS=15 ./muse thor serve` after fetching and preparing the edited weights. The 32 GiB pool holds about 2.48M cache tokens in total on this configuration. Four simultaneous requests share it. Four full 1M contexts exceed its capacity and can trigger preemption and recomputation. Set `DRAFT_TOKENS` to 4, 7, 10 or 15. The CUDA graph limit scales with slots and draft length.
+
+Run `./muse "$DEVICE" vision` once before the long, max or parallel profile. The CPU conversion expands only the shared vision shard into a separate BF16 overlay for this vLLM loader. Original files stay intact. The shorter profile is text only. If the runtime reports insufficient free CUDA memory, release other GPU workloads first. The launcher does not clear host caches.
 
 ### Spark verification and tuning
 
@@ -183,7 +203,7 @@ CLAUDE_CODE_EXTRA_BODY='{"temperature":0,"chat_template_kwargs":{"reasoning_effo
 MAX_THINKING_TOKENS=0 claude --strict-mcp-config --model "$model"
 ```
 
-For long mode change the client window to 409600 and allow a long first response, for example `API_TIMEOUT_MS=1800000`. This example runs the CLI on the host. The server provides no authentication or sandbox for client-side tools.
+For long mode change the client window to 409600 (1048576 for max or parallel) and allow a long first response, for example `API_TIMEOUT_MS=1800000`. This example runs the CLI on the host. The server provides no authentication or sandbox for client-side tools.
 
 ## Reproduce
 
@@ -191,7 +211,7 @@ For long mode change the client window to 409600 and allow a long first response
 
 See the [agent benchmark instructions](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/agentbench/README.md) for a clean setup, offline regrading and matched runs. The runner connects to a server you start separately. It runs Pi or Claude Code in a network-isolated Docker container, relays requests over a socket and records wall time and vLLM counters. Both harnesses use Chat Completions during the benchmark. Claude Code goes through the included protocol adapter.
 
-Per-session data, final code and full transcripts (`transcripts.tar.xz`) are in `results/agents/`. Earlier single-request measurements are in `results/`, with their scripts in `benchmarks/`.
+For the original comparison, per-session data, final code and full transcripts (`transcripts.tar.xz`) are in `results/agents/`. Earlier single-request measurements are in `results/`, with their scripts in `benchmarks/`.
 
 ## Limits
 
