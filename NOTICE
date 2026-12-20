@@ -1,0 +1,9 @@
+Muse Glimmer on Jetson Thor and DGX Spark
+
+The patch files modify vLLM, copyright contributors to the vLLM project,
+under Apache License 2.0. thor.patch supplies quantization and module path
+to the embedding. dual.patch routes calibrated projections to the custom
+operator. Original upstream source: https://github.com/vllm-project/vllm
+
+Model weights, runtimes and native libraries are obtained separately from
+their publishers. This is an independent community project.

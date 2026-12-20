@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Prepare the pinned overlays without modifying the Docker image or model files.
+set -euo pipefail
+cd "$(dirname "$0")"
+source runtime.env
+case ${1:-} in thor|spark) ;; *) echo "usage: ./prepare.sh thor|spark" >&2; exit 2 ;; esac
+mkdir -p .runtime/{overlay,cache,models}
+root=$PWD
+docker image inspect "$image" >/dev/null 2>&1 || docker pull --platform linux/arm64 "$image"
+tmp=$(mktemp -d)
+cid=$(docker create --entrypoint /bin/true "$image")
+trap 'docker rm "$cid" >/dev/null; rm -rf "$tmp"' EXIT
+src="$lib/model_executor"
+docker cp "$cid:$src/models/muse_glimmer.py" - | tar -xO > "$tmp/original"
+docker cp "$cid:$src/kernels/linear/nvfp4/marlin.py" - | tar -xO > "$tmp/marlin"
+patch -s --fuzz=0 -o "$tmp/muse_glimmer.py" "$tmp/original" < thor.patch
+patch -s --fuzz=0 -o "$tmp/marlin.py" "$tmp/marlin" < dual.patch
+(
+ cd "$tmp"
+ echo 'f56d637d79895318c36384037fcdcabb3874d40c0ac5f197c2aaf3d28efdd690  muse_glimmer.py' | sha256sum -c -
+ echo '0a3abc77488cdb8b50b56ed2263dc34cf8e2babea39cb37e55f72f094a53f078  marlin.py' | sha256sum -c -
+)
+mv "$tmp/"*.py .runtime/overlay/
+if [[ $1 == thor ]]; then
+ mkdir -p .runtime/cu130
+ cd .runtime/cu130
+ if ! sha256sum --quiet -c "$root/cu130.sha256" >/dev/null 2>&1; then
+  curl -fsSL --retry 3 "$wheel" -o "$tmp/cu130.whl"
+  echo "9086c9a02e8290f317f2592e54178a6f14eff684e762c7985b744748c41372bd  $tmp/cu130.whl" | sha256sum -c -
+  unzip -jo "$tmp/cu130.whl" 'vllm/*stable_libtorch.abi3.so' 'vllm/vllm_flash_attn/_vllm_fa2_C.abi3.so'
+  sha256sum -c "$root/cu130.sha256"
+ fi
+fi

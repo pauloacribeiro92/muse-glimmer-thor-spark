@@ -1,0 +1,33 @@
+--- marlin.py
++++ marlin.py
+@@ -11,6 +11,7 @@
+ )
+ from vllm.model_executor.layers.quantization.utils.quant_utils import QuantKey
+
++from .thor_mlp import project, retain_prefill_weights
+ from .base import NvFp4LinearKernel, NvFp4LinearLayerConfig
+
+ logger = init_logger(__name__)
+@@ -44,6 +45,7 @@
+             "will be used leveraging the Marlin kernel. This may degrade "
+             "performance for compute-heavy workloads."
+         )
++        retain_prefill_weights(layer)
+         prepare_fp4_layer_for_marlin(layer)
+
+     def apply_weights(
+@@ -52,6 +54,14 @@
+         x: torch.Tensor,
+         bias: torch.Tensor | None = None,
+     ) -> torch.Tensor:
++        if hasattr(layer, "thor_packed"):
++            if bias is not None:
++                raise ValueError("Muse MLP projections must be bias-free")
++            return project(
++                x, layer.weight, layer.weight_scale, layer.weight_global_scale,
++                layer.thor_packed, layer.thor_scales, layer.input_global_scale_inv,
++                layer.alpha,
++            )
+         return apply_fp4_marlin_linear(
+             input=x,
+             weight=layer.weight,
