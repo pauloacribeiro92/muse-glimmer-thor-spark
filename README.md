@@ -15,7 +15,7 @@ tags:
 
 [GitHub source](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark) · [Hugging Face mirror](https://huggingface.co/pribeiro99/muse-glimmer-thor-spark) · [Raw measurements](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results)
 
-On one Thor, a 6,356-token input reached its first output token in **3.43 s with mixed kernels versus 9.07 s with Marlin**. Both runs got the final ledger entry wrong. The mixed path also used about **11 GiB more memory**. Choose it for prompt latency when memory permits. Try Marlin first for short coding tasks or tight memory budgets.
+On one Thor, a 6,356-token input reached its first output token in **3.43 s with mixed kernels versus 9.07 s with Marlin**. In that single trial Marlin returned the correct final ledger entry and the mixed path named the wrong station. The mixed path also used about **11 GiB more memory**. Choose it for prompt latency when memory permits, and check accuracy on your own long prompts. Try Marlin first for short coding tasks or tight memory budgets.
 
 ## What changes
 
@@ -33,7 +33,7 @@ One 128 GB Jetson AGX Thor in MAXN mode, edited NVFP4 checkpoint, greedy direct 
 | Prose throughput, wall tokens/s | 30.06 | 31.73 |
 | Python throughput, wall tokens/s | 80.42 | 75.21 |
 | Ledger time to first token | 9.070 s | 3.429 s |
-| Ledger correct | No | No |
+| Ledger correct | Yes | No (wrong station) |
 | vLLM model load memory | 16.84 GiB | 27.81 GiB |
 
 The Python sample was one truncated 512-token generation. The ledger was a single request per profile. A separate mixed-kernel test retrieved five numbered rows correctly, with a cold time of 3.399 s and a median of 0.229 s on four follow-ups. Template rendering is outside the direct-answer timer. See `results/timing.csv` and `results/runs/` for the prompts, responses and timing samples.

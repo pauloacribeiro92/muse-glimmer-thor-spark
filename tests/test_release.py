@@ -62,6 +62,23 @@ class Recipe(unittest.TestCase):
             self.assertEqual(row["count"], row["turns"][0]["usage"]["input"])
             self.assertLessEqual(abs(n - row["count"] - 1100), 1)
 
+    def test_readme_ledger(self):
+        import csv
+
+        with open(ROOT / "results/timing.csv") as f:
+            runs = {r["run"]: r["ledger_correct"] for r in csv.DictReader(f)}
+        row = next(
+            line
+            for line in (ROOT / "README.md").read_text().splitlines()
+            if line.startswith("| Ledger correct |")
+        )
+        marlin, mixed = [c.strip() for c in row.strip("|").split("|")[1:3]]
+        for cell, run in (
+            (marlin, "muse-abl-answer-long-marlin"),
+            (mixed, "muse-abl-answer-long-dual"),
+        ):
+            self.assertEqual(cell.startswith("Yes"), runs[run] == "True", run)
+
 
 if __name__ == "__main__":
     unittest.main()
