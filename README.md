@@ -23,9 +23,9 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 ## Results at a glance
 
 * **Aider Polyglot, 34 Python exercises:** Muse passed 34/34 in 13.3 min. Qwen4 passed 26/34 in 54.4 min (p = 0.008, 4.1x slower).
-* **Mixed Marlin/CUTLASS kernel:** 1.31x faster end to end than Marlin alone, same score.
+* **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
-* **Memory:** the mixed kernel costs about 11 GiB. A right-sized KV cache pays it back, so the default long profile uses 1 GiB less than before.
+* **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
 
 ## How it was measured
 
@@ -54,7 +54,7 @@ Paired over the same exercises ([stats](https://github.com/pauloacribeiro92/muse
 | Stock vs edited weights, Claude Code | 34 vs 34 | 0.99x (0.84 to 1.14) |
 | Pi vs Claude Code, Muse mixed | 34 vs 34 | 1.19x (0.94 to 1.45) |
 
-Seven Qwen4 sessions hit the call budget or the time limit.
+Seven Qwen4 Pi sessions ended without a final response or timed out. One left a passing solution. All 34 attempts count toward time and all final workspaces were graded.
 
 ## Multi-turn builds
 
@@ -80,6 +80,8 @@ Per-turn screenshots for every session are in [`gallery/`](https://github.com/pa
 
 Muse's NVFP4 feed-forward projections run fastest on Marlin with BF16 activations for small batches and on CUTLASS with FP4 activations for large ones. The mixed kernel keeps both weight layouts and picks one by row count inside a PyTorch custom operator: Marlin up to 64 rows (decode and captured CUDA graphs), CUTLASS above that (prefill). Agents resend a long prompt on every call, so prefill speed shows up in task time. Attention and the DFlash2 assistant stay on Marlin. Tensor parallelism is unsupported.
 
+The two configurations also differed in scheduler budget. Mixed used 2,048 tokens per step and Marlin used 4,096. This limit affects prefill chunking and temporary memory. Both allowed one request with a 409,600-token context. The 1.31x result includes both changes. To isolate the kernel choice, set `BATCH_TOKENS=2048` on both launches.
+
 ### Prefix cache
 
 The edited model reran two 3-turn builds under Claude Code with prefix caching disabled:
@@ -89,7 +91,7 @@ The edited model reran two 3-turn builds under Claude Code with prefix caching d
 | Box-office feature | 132 s | 401 s (3.0x) | 19,728 vs 495,648 |
 | 3D scene | 246 s | 468 s (1.9x) | 26,116 vs 419,087 |
 
-Cache reuse sat between 79% and 97% across all sessions.
+Across cache-enabled configurations, measured reuse ranged from 79% to 97% in aggregate. Individual sessions ranged from 48.2% to 97.2%. The Qwen4 Pi Polyglot figure of 87.6% covers 27 of 34 sessions. The seven failed sessions lack cache counters and account for 454 of 708 calls and 6.26M of 8.50M recorded prompt tokens.
 
 ### Speculative decoding
 
@@ -99,13 +101,26 @@ DFlash2 drafts 15 tokens per step. In agent sessions it accepted 32% of drafted 
 
 Keeping both weight layouts costs about 11 GiB. The old long profile also reserved 18 GiB of KV cache, which vLLM reported as 1.31M tokens for a 409,600-token window. Only Glimmer's 13 global-attention layers grow with context. The 39 sliding-window layers keep a fixed window, so 6 GiB is enough:
 
-| Long profile, 409,600 tokens | Weights | KV cache | Total | Polyglot, Claude Code |
+| Configuration | Weights | KV cache | Weights + KV | Full Polyglot, Claude Code |
 |---|---:|---:|---:|---:|
-| Marlin only, old 18 GiB KV | 20.6 GiB | 18 GiB | 38.6 GiB | 20.7 min |
-| **Mixed, 6 GiB KV (default)** | 31.6 GiB | 6 GiB | 37.6 GiB | 15.8 min |
-| Marlin only, 6 GiB KV | 20.6 GiB | 6 GiB | 26.6 GiB | 20.7 min |
+| Marlin, historical long | 20.6 GiB | 18 GiB | 38.6 GiB | 20.7 min |
+| Mixed, historical long | 31.6 GiB | 18 GiB | 49.6 GiB | 15.8 min |
+| Mixed, default long | 31.6 GiB | 6 GiB | 37.6 GiB | — |
+| Marlin, default long | 20.6 GiB | 6 GiB | 26.6 GiB | — |
+| Mixed, max | 31.6 GiB | 15 GiB | 46.6 GiB | — |
 
-The benchmark ran with 18 GiB of KV. Only the reservation changed afterwards. On Thor, vLLM reports 436,629 cache tokens for 6 GiB and 1,160,826 for 15 GiB. Use `KERNEL=marlin` when memory is tight.
+The sums exclude activations, graph buffers and runtime overhead. A dash means no full 34-exercise run with that reservation.
+
+Both new mixed profiles started and answered short requests on Thor. vLLM reports 436,629 cache tokens for 6 GiB and 1,160,826 for 15 GiB. Use `KERNEL=marlin` when memory is tight.
+
+A [CPU test of vLLM’s block allocator](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/benchmarks/cache_capacity.py) reconstructed the logged layout and advanced a single synthetic request in 2,048-token chunks. At 409,600 tokens the minimum free pool was 121 of 1,890 blocks. At 1,048,576 tokens it was 461 of 4,726. Both released all blocks. This tests allocation only. It measures neither GPU peak memory nor retrieval quality. Run the test from the repository root on the prepared ARM64 host.
+
+```bash
+source runtime.env
+docker run -i --rm --network none --runtime nvidia -e NVIDIA_DISABLE_REQUIRE=1 \
+  -e CUDA_VISIBLE_DEVICES='' -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 \
+  -e VLLM_LOGGING_LEVEL=ERROR --entrypoint python3 "$image" - < benchmarks/cache_capacity.py
+```
 
 ## Install
 
@@ -174,11 +189,7 @@ For long mode change the client window to 409600 and allow a long first response
 
 `python3 -m unittest discover -s tests -v` checks launcher arguments and that the Polyglot table above matches `results/agents/polyglot.csv`. No GPU needed.
 
-The agent benchmark is in `agentbench/`:
-
-* `make_polyglot.py` builds the 34 suites from a polyglot-benchmark checkout.
-* `orchestrate.sh` switches the GPU host between configurations over SSH (`THOR=user@host`) and runs each session with `run.py`. It starts the agent CLI in a network-isolated container and relays its model calls through a socket while recording timing and vLLM counters.
-* `grade_polyglot.py`, `grade.sh`, `render_visual.mjs` and `stats.py` produce grades, screenshots, render checks and paired statistics.
+See the [agent benchmark instructions](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/agentbench/README.md) for a clean setup, offline regrading and matched runs. The runner connects to a server you start separately. It runs Pi or Claude Code in a network-isolated Docker container, relays requests over a socket and records wall time and vLLM counters. Both harnesses use Chat Completions during the benchmark. Claude Code goes through the included protocol adapter.
 
 Per-session data, final code and full transcripts (`transcripts.tar.xz`) are in `results/agents/`. Earlier single-request measurements are in `results/`, with their scripts in `benchmarks/`.
 
@@ -187,5 +198,7 @@ Per-session data, final code and full transcripts (`transcripts.tar.xz`) are in 
 One machine and one run per configuration, at temperature 0. DGX Spark commands are tested for argument construction only. The 1M profile has no long-context quality run. Qwen4 numbers describe the Huihui build on this setup, not stock Qwen4.
 
 ## Credits and scope
+
+Exercise stubs, tests and instructions come from [Exercism Python](https://github.com/exercism/python) and [problem specifications](https://github.com/exercism/problem-specifications) via Aider Polyglot. The original MIT notices are in [licenses](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/licenses).
 
 The embedding patch passes the quantization configuration and module path on the pinned image. See the [upstream Muse changes](https://github.com/vllm-project/vllm/pull/75696) and [vLLM recipe](https://recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B). The row-based dispatcher is an experimental overlay specific to these two projection shapes. The project includes AI-assisted code and documentation. See [Apache 2.0](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/LICENSE) and [NOTICE](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/NOTICE).

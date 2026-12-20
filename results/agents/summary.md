@@ -1,13 +1,15 @@
-## Aider Polyglot, Python (34 exercises)
+## Aider Polyglot, Python
 
-| Config | Passed | Total wall | Median per exercise | Calls | Cache reuse | Uncached prompt tokens | Output tokens | Failed sessions |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| abl-dual-claude | 34/34 | 15.7 min | 26.6 s | 143 | 91.4% | 242,368 | 44,635 | 0 |
-| qwen-claude | 12/19 | 40.5 min | 59.5 s | 683 | 90.4% | 169,488 | 135,508 | 8 |
-| qwen-pi | 26/34 | 54.4 min | 51.6 s | 708 | 87.6% | 277,103 | 167,666 | 7 |
-| stock-dual-claude | 34/34 | 15.8 min | 25.3 s | 144 | 91.5% | 240,659 | 44,740 | 0 |
-| stock-dual-pi | 34/34 | 13.3 min | 21.8 s | 162 | 79.0% | 169,140 | 43,185 | 0 |
-| stock-marlin-claude | 34/34 | 20.7 min | 32.1 s | 147 | 91.5% | 247,539 | 48,859 | 0 |
+Cache columns cover only sessions with counters. Calls and output include failed sessions. A failed agent session can leave a solution that passes the restored tests.
+
+| Config | Passed | Total wall | Median per exercise | Calls | Cache reuse | Uncached prompt tokens | Sessions with counters | Output tokens | Failed sessions |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| abl-dual-claude | 34/34 | 15.7 min | 26.6 s | 143 | 91.4% | 242,368 | 34/34 | 44,635 | 0 |
+| qwen-claude | 12/19 | 40.5 min | 59.5 s | 683 | 90.4% | 169,488 | 11/19 | 135,508 | 8 |
+| qwen-pi | 26/34 | 54.4 min | 51.6 s | 708 | 87.6% | 277,103 | 27/34 | 167,666 | 7 |
+| stock-dual-claude | 34/34 | 15.8 min | 25.3 s | 144 | 91.5% | 240,659 | 34/34 | 44,740 | 0 |
+| stock-dual-pi | 34/34 | 13.3 min | 21.8 s | 162 | 79.0% | 169,140 | 34/34 | 43,185 | 0 |
+| stock-marlin-claude | 34/34 | 20.7 min | 32.1 s | 147 | 91.5% | 247,539 | 34/34 | 48,859 | 0 |
 
 ## visual-three (3 turns)
 

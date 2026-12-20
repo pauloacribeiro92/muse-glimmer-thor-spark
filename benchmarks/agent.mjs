@@ -14,7 +14,13 @@ setGlobalDispatcher(new LongPrefill());
 const label = process.argv[2],
   qwen = label === "qwen";
 if (!/^[a-z0-9-]+$/.test(label)) throw Error("invalid label");
-const baseUrl = "http://127.0.0.1:" + (qwen ? "18002" : "18003") + "/v1";
+const port = Number(process.env.BENCH_PORT ?? (qwen ? 18002 : 18003));
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("invalid port");
+const selected = process.argv[3] === undefined ? null : Number(process.argv[3]);
+if (![null, 262144, 409600, 1048576].includes(selected))
+  throw Error("expected an optional context budget of 262144, 409600 or 1048576");
+const extended = selected === 1048576;
+const baseUrl = "http://127.0.0.1:" + port + "/v1";
 const api = (await (await fetch(baseUrl + "/models")).json()).data[0];
 const model = {
   id: api.id,
@@ -41,6 +47,10 @@ if (
 const kw = qwen
   ? { enable_thinking: false, reasoning_effort: "off" }
   : { reasoning_effort: "low" };
+if ((selected ?? 409600) > model.contextWindow)
+  throw Error("Requested budget exceeds the running server context");
+const keys = ["RAVEN", "CORAL", "BIRCH", "LOTUS"];
+if (extended) keys.push("SABLE", "CEDAR");
 const submit = {
   name: "submit",
   description:
@@ -48,7 +58,7 @@ const submit = {
   parameters: {
     type: "object",
     properties: Object.fromEntries(
-      ["RAVEN", "CORAL", "BIRCH", "LOTUS"].map((k) => [k, { type: "string" }]),
+      keys.map((k) => [k, { type: "string" }]),
     ),
     required: ["RAVEN", "CORAL", "BIRCH"],
     additionalProperties: false,
@@ -78,7 +88,7 @@ function rand(n) {
   return seed % n;
 }
 const lines = Array.from(
-  { length: 30000 },
+  { length: extended ? 80000 : 30000 },
   (_, i) =>
     "Job " +
     i +
@@ -99,6 +109,9 @@ const targets = [
   [246000, "BIRCH", "B-1078"],
   [388000, "LOTUS", "L-6512"],
 ];
+if (extended)
+  targets.push([666000, "SABLE", "S-8236"], [1000000, "CEDAR", "C-5841"]);
+const budgets = { BIRCH: 262144, LOTUS: 409600, CEDAR: 1048576 };
 let expected = {};
 for (const [pos, key, val] of targets) {
   const avg =
@@ -118,10 +131,13 @@ for (const [pos, key, val] of targets) {
   console.log(key, marker);
   doc += "RELEASE OVERRIDE | project " + key + " | final ticket " + val + "\n";
   expected[key] = val;
-  if (!["BIRCH", "LOTUS"].includes(key)) continue;
-  const budget = key === "BIRCH" ? 262144 : 409600;
+  const budget = budgets[key];
+  if (!budget || (selected && selected !== budget)) continue;
   const path = label + "/pi-" + budget + ".json";
-  if (existsSync(path)) continue;
+  if (existsSync(path)) {
+    if (selected) throw Error("Output already exists. Choose a fresh label.");
+    continue;
+  }
   const tail =
     "End of archive. Find the final release tickets for " +
     Object.keys(expected).join(", ") +
@@ -211,4 +227,6 @@ for (const [pos, key, val] of targets) {
     });
   }
   writeFileSync(path, JSON.stringify(run, null, 2));
+  if (!run.passed || !run.receiptReturned) process.exitCode = 1;
+  if (selected) break;
 }

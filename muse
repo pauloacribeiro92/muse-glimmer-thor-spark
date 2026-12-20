@@ -78,6 +78,18 @@ case $kernel in
  marlin) batch=4096 ;;
  *) echo 'KERNEL must be marlin or dual' >&2; exit 2 ;;
 esac
+batch=${BATCH_TOKENS:-$batch}
+case $batch in 2048|4096) ;; *) echo "BATCH_TOKENS must be 2048 or 4096" >&2; exit 2 ;; esac
+case ${PREFIX_CACHE:-1} in
+ 1) cache=--enable-prefix-caching ;;
+ 0) cache=--no-enable-prefix-caching ;;
+ *) echo "PREFIX_CACHE must be 0 or 1" >&2; exit 2 ;;
+esac
+case ${KV_GIB:-default} in
+ default) ;;
+ 18) kv=19327352832 ;;
+ *) echo "Use the profile default or KV_GIB=18 for historical runs" >&2; exit 2 ;;
+esac
 verify() {
  run "${cmd[@]}" --network none --entrypoint python3 "$image" /recipe/profile_linear.py --verify
 }
@@ -101,5 +113,5 @@ run "${cmd[@]}" --network host --name "muse15-$platform" -v "$root/models/draft:
  "${mode[@]}" --reasoning-parser muse_glimmer --tool-call-parser muse_glimmer --enable-auto-tool-choice \
  --disable-flashinfer-autotune --kernel-config.linear_backend marlin --gpu-memory-utilization 0.19 \
  --max-model-len "$ctx" --max-num-batched-tokens "$batch" --max-num-seqs "$slots" --kv-cache-memory-bytes "$kv" \
- --max-cudagraph-capture-size 32 --enable-prefix-caching \
+ --max-cudagraph-capture-size 32 "$cache" \
  --speculative-config '{"method":"dflash","model":"/dflash","num_speculative_tokens":15}'

@@ -55,6 +55,40 @@ class Recipe(unittest.TestCase):
             self.assertNotIn("thor_mlp.py", " ".join(cmd))
             self.assertIn("4096", cmd)
 
+    def test_matched_batches(self):
+        for kernel in ("marlin", "dual"):
+            (cmd,) = launch("thor", KERNEL=kernel, PROFILE="long", KV_GIB="18",
+                            BATCH_TOKENS="2048", PREFIX_CACHE="0")
+            self.assertEqual(cmd[cmd.index("--max-num-batched-tokens") + 1], "2048")
+            self.assertEqual(cmd[cmd.index("--kv-cache-memory-bytes") + 1], "19327352832")
+            self.assertIn("--no-enable-prefix-caching", cmd)
+            self.assertNotIn("--enable-prefix-caching", cmd)
+
+    def test_manifests(self):
+        manifests = list((ROOT / "results/agents/servers").glob("*.json"))
+        self.assertEqual(len(manifests), 5)
+        for path in manifests:
+            manifest = json.loads(path.read_text())
+            args = manifest["args"]
+            self.assertEqual(args[0], "serve")
+            if path.stem != "qwen":
+                self.assertEqual(args[args.index("--kv-cache-memory-bytes") + 1], "19327352832")
+                batch = "4096" if path.stem == "stock-marlin" else "2048"
+                self.assertEqual(args[args.index("--max-num-batched-tokens") + 1], batch)
+                self.assertTrue(manifest["mounts"])
+
+    def test_rebuild_agent_summary(self):
+        import tempfile
+        published = ROOT / "results/agents"
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(
+                [sys.executable, ROOT / "agentbench/summarize.py"], cwd=directory,
+                env={"RESULTS_DIR": str(published / "sessions")}, check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            for src, dest in (("summary.md", "summary.md"), ("summary/polyglot.csv", "polyglot.csv")):
+                self.assertEqual((Path(directory) / src).read_bytes(), (published / dest).read_bytes())
+
     def test_results(self):
         results = ROOT / "results"
         actual = subprocess.check_output(

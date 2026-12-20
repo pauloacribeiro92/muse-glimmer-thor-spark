@@ -15,8 +15,12 @@ ok = lambda r: r["passed"] == "True"
 
 
 def paired(a, b, label):
+    if a not in by or b not in by:
+        return
     A, B = by[a], by[b]
     ex = sorted(set(A) & set(B))
+    if not ex:
+        return
     d1 = sum(ok(A[e]) and not ok(B[e]) for e in ex)
     d2 = sum(ok(B[e]) and not ok(A[e]) for e in ex)
     n = d1 + d2

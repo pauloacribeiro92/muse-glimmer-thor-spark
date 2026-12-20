@@ -7,3 +7,10 @@ node_modules/
 benchmarks/runs/
 benchmarks/abl*/
 benchmarks/stock*/
+/agentbench/.deps/
+/agentbench/results/
+/agentbench/logs/
+/agentbench/summary/
+/agentbench/summary.md
+/agentbench/suites/polyglot/
+/agentbench/suites/visual-three/base/vendor/

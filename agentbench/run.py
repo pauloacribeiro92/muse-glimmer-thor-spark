@@ -1,4 +1,4 @@
-"""Time complete three-turn sessions in network-isolated containers."""
+"""Time complete coding sessions in network-isolated containers."""
 
 import asyncio
 import json
@@ -7,14 +7,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
+import native
 from aiohttp import ClientSession, ClientTimeout, TCPConnector, web
 
-import native
-
-root = Path.cwd()
+root = Path(__file__).resolve().parent
 label, agent = sys.argv[1:3]
 assert label in ("qwen", "stock", "abl", "marlin") and agent in (
     "pi",
@@ -22,22 +22,20 @@ assert label in ("qwen", "stock", "abl", "marlin") and agent in (
     "codex",
     "claude",
 )
-translated = agent in ("codex", "claude")
+translated = agent in ("claude", "codex")
 temperature = float(os.environ.get("BENCH_TEMPERATURE", "0"))
-port = 19202 if label == "qwen" else 19203
+port = int(os.getenv("BENCH_PORT", "18002" if label == "qwen" else "18003"))
 url = f"http://127.0.0.1:{port}"
 base = "http://127.0.0.1:18000/v1"
 tag = os.environ.get("BENCH_TAG") or f"{label}-{agent}"
 # A suite directory holds base/ (starting files) and tasks.json (user turns).
-suite = Path(os.environ.get("BENCH_SUITE", root / "src"))
+suite = Path(os.environ.get("BENCH_SUITE", root / "suites/boxoffice"))
 turn_timeout = float(os.environ.get("BENCH_TURN_TIMEOUT", "420"))
-out = root / "results" / tag
+out = Path(os.getenv("RESULTS_DIR", str(root / "results"))).resolve() / tag
 bounded = "--bounded" in sys.argv[3:]
 out.mkdir(parents=True)
 work = out / "work"
 shutil.copytree(suite / "base", work)
-route = out / "route"
-route.mkdir()
 home = out / "home"
 (home / ".pi/agent").mkdir(parents=True)
 tasks = json.loads((suite / "tasks.json").read_text())
@@ -193,10 +191,18 @@ async def main():
         trust_env=False,
     ) as client:
         async with client.get(url + "/v1/models") as r:
-            model = (await r.json())["data"][0]["id"]
-        assert ("qwen" in model) == (label == "qwen") and ("abl-" in model) == (
-            label == "abl"
-        ), model  # marlin serves the stock weights with Marlin-only kernels
+            r.raise_for_status()
+            info = (await r.json())["data"][0]
+            model = info["id"]
+            (out / "model.json").write_text(json.dumps(info, indent=2))
+        expected = {
+            "stock": "muse-glimmer-1.5-30b-nvfp4",
+            "marlin": "muse-glimmer-1.5-30b-nvfp4",
+            "abl": "muse-glimmer-1.5-30b-abl-nvfp4",
+            "qwen": "qwen4-35b-a3b-huihui-nvfp4",
+        }[label]
+        if model != expected:
+            raise RuntimeError(f"Expected {expected}, got {model}")
         app = web.Application(client_max_size=20 * 1024**2)
         app.router.add_route("*", "/{p:.*}", relay)
         runner = web.AppRunner(app)
@@ -218,7 +224,7 @@ async def main():
                 {
                     "id": model,
                     "name": model,
-                    "contextWindow": 409600,
+                    "contextWindow": info.get("max_model_len", 409600),
                     "maxTokens": 8192,
                     "input": ["text"],
                     "reasoning": False,
@@ -247,8 +253,6 @@ async def main():
             "-e",
             "HOME=/home/runner",
             "-e",
-            "PYTHONPATH=/opt/libs",
-            "-e",
             "THOR_OFFLINE=local",
             "-e",
             "PI_SKIP_VERSION_CHECK=1",
@@ -261,16 +265,25 @@ async def main():
             "-w",
             "/work",
         ]
+        if agent == "freehand":
+            libs = root / ".deps/freehand"
+            if not (libs / "freehand").is_dir():
+                raise RuntimeError("Install the optional FreeHand libraries first")
+            args += ["-e", "PYTHONPATH=/opt/libs", "-v", str(libs) + ":/opt/libs:ro"]
         if translated:
             args += native.config(home, agent, model, base)
-            args += ["-v", str(root / "native/node_modules") + ":/opt/native:ro"]
+            packages = root / (
+                ".deps/codex/node_modules" if agent == "codex" else "node_modules"
+            )
+            if not packages.is_dir():
+                raise RuntimeError("Missing CLI dependencies")
+            args += ["-v", str(packages) + ":/opt/native:ro"]
         for src, dest in [
             (work, "/work"),
             (home, "/home/runner"),
             (route, "/route:ro"),
-            (root / "libs", "/opt/libs:ro"),
             (root / "node_modules", "/opt/node_modules:ro"),
-            (root / "src/bridge.py", "/bridge.py:ro"),
+            (root / "bridge.py", "/bridge.py:ro"),
         ]:
             args += ["-v", str(src) + ":" + dest]
         await asyncio.to_thread(
@@ -278,6 +291,7 @@ async def main():
             args + ["thor-agentbench:1", "python", "/bridge.py"],
             check=True,
         )
+        before = None
         try:
             await asyncio.to_thread(
                 subprocess.run,
@@ -292,8 +306,11 @@ async def main():
                 check=True,
             )
             before = await metrics()
+            if before["num_requests_running"] or before["num_requests_waiting"]:
+                before = None
+                raise RuntimeError("server is busy")
             (out / "before.json").write_text(json.dumps(before))
-            assert before["num_requests_running"] == before["num_requests_waiting"] == 0
+            t = time.monotonic()
             for turn, prompt in enumerate(tasks, 1):
                 cmd = (
                     [
@@ -384,8 +401,24 @@ async def main():
             (out / "session.json").write_text(json.dumps(result, indent=2))
             log({"completed": tag, "times": times, "delta": result["delta"]})
         finally:
+            failed = before is not None and not (out / "session.json").exists()
+            if failed:
+                wall = sum(times)
+                if len(times) < turn:
+                    wall += time.monotonic() - t
+                (out / "failed").write_text(f"wall={wall:.3f}\n")
             await asyncio.to_thread(subprocess.run, ["docker", "rm", "-f", name])
             await runner.cleanup()
+            if failed:
+                await asyncio.sleep(11)
+                after = await metrics()
+                if not (after["num_requests_running"] or after["num_requests_waiting"]):
+                    delta = {k: after[k] - v for k, v in before.items()}
+                    if all(v >= 0 for v in delta.values()):
+                        (out / "failure_delta.json").write_text(json.dumps(delta))
 
 
-asyncio.run(main())
+# A result path containing an exercise name can exceed the Unix socket limit.
+with tempfile.TemporaryDirectory(prefix="muse-", dir="/tmp") as tmp:
+    route = Path(tmp)
+    asyncio.run(main())
