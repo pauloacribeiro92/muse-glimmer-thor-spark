@@ -12,15 +12,30 @@ tags:
 
 # Muse Glimmer 1.5 on Jetson Thor and DGX Spark
 
-**Tested on Jetson AGX Thor. Experimental on DGX Spark.** vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimmer 1.5 30B NVFP4 on 128 GB unified-memory machines. The weights download from their publishers. No weights or NVIDIA binaries are bundled.
+vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimmer 1.5 30B NVFP4 on 128 GB unified-memory machines. Tested on Jetson AGX Thor. The DGX Spark path is written but untested on hardware. No weights or NVIDIA binaries are bundled.
 
-[GitHub source](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark) · [Hugging Face mirror](https://huggingface.co/pribeiro99/muse-glimmer-thor-spark) · [Agent results](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/agents) · [Gallery and video](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/gallery)
+[GitHub](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark) · [Hugging Face](https://huggingface.co/pribeiro99/muse-glimmer-thor-spark) · [Raw results](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/agents) · [Gallery](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/gallery)
 
-Every number below is wall-clock time for a coding agent to finish a whole task: CLI start, model calls, file edits, test runs and retries. One Jetson AGX Thor 128 GB in MAXN mode served one model at a time. The agents ran on a separate host in network-isolated containers. All runs used temperature 0, a 75-call budget and 8,192 output tokens per call. Muse used low reasoning effort and Qwen4 had thinking off.
+[![Muse and Qwen4 building the same 3D scene and dashboard under Pi, side by side](gallery/muse-vs-qwen4-builds.gif)](gallery/muse-vs-qwen4-builds.mp4)
 
-## Aider Polyglot, Python, 34 exercises
+*Same prompts, same harness (Pi), same Thor. Left: Muse. Right: Qwen4 35B-A3B Huihui NVFP4. Click for the full-resolution MP4.*
 
-The [Aider Polyglot](https://github.com/Aider-AI/polyglot-benchmark) Python set, commit `7e0611e`. One session per exercise, 600 s limit. The agent could run the tests. Grading restores the original test file and runs it offline.
+## Results at a glance
+
+* **Aider Polyglot, 34 Python exercises:** Muse passed 34/34 in 13.3 min. Qwen4 passed 26/34 in 54.4 min (p = 0.008, 4.1x slower).
+* **Mixed Marlin/CUTLASS kernel:** 1.31x faster end to end than Marlin alone, same score.
+* **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
+* **Memory:** the mixed kernel costs about 11 GiB. A right-sized KV cache pays it back, so the default long profile uses 1 GiB less than before.
+
+## How it was measured
+
+Every time is wall clock for a coding agent to finish a whole task: CLI start, model calls, file edits, test runs and retries. One Jetson AGX Thor 128 GB in MAXN mode served one model at a time with vLLM. The agents ran on a separate host in network-isolated containers. Settings for every run: temperature 0, a 75-call budget and 8,192 output tokens per call. Muse used low reasoning effort and Qwen4 had thinking off. Server arguments for each row are in [`results/agents/servers/`](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/agents/servers).
+
+Qwen4 is the [Huihui abliterated NVFP4](https://huggingface.co/huihui-ai) build of Qwen4 35B-A3B with 3-token MTP, on the same vLLM image. It is not the stock Qwen release. Under Claude Code it used up the call budget on 8 of the first 19 exercises, so it is compared on Pi only. That partial run stays in the results folder.
+
+## Aider Polyglot, Python
+
+The [Aider Polyglot](https://github.com/Aider-AI/polyglot-benchmark) Python set at commit `7e0611e`: 34 exercises, one session each, 600 s limit. The agent could run the tests. Grading restores the original test file and runs it offline.
 
 | Model, kernels · harness | Passed | Total time | Median per exercise | Model calls |
 |---|---:|---:|---:|---:|
@@ -28,31 +43,44 @@ The [Aider Polyglot](https://github.com/Aider-AI/polyglot-benchmark) Python set,
 | Muse edited, mixed · Claude Code 2.1.353 | 34/34 | 15.7 min | 26.6 s | 143 |
 | Muse, mixed · Claude Code | 34/34 | 15.8 min | 25.3 s | 144 |
 | Muse, Marlin only · Claude Code | 34/34 | 20.7 min | 32.1 s | 147 |
-| Qwen4 35B-A3B · Pi | 26/34 | 54.4 min | 51.6 s | 708 |
+| Qwen4 35B-A3B Huihui · Pi | 26/34 | 54.4 min | 51.6 s | 708 |
 
-Paired over the same 34 exercises ([stats](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/results/agents/stats.txt)):
+Paired over the same exercises ([stats](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/results/agents/stats.txt)):
 
-* **Muse vs Qwen4 on Pi:** 34 vs 26 passed (exact McNemar p = 0.008). Qwen4 took 4.1x as long (95% bootstrap CI 2.75 to 5.53). Seven of its sessions hit the call budget or the time limit.
-* **Mixed vs Marlin-only kernels:** same score, 1.31x faster (CI 1.09 to 1.60), faster on 29 of 34 exercises.
-* **Stock vs edited weights** and **Pi vs Claude Code:** no significant difference.
+| Comparison | Score | Time ratio (95% bootstrap CI) |
+|---|---|---|
+| Muse vs Qwen4, Pi | 34 vs 26, exact McNemar p = 0.008 | 4.1x (2.75 to 5.53) |
+| Mixed vs Marlin only, Claude Code | 34 vs 34 | 1.31x (1.09 to 1.60), faster on 29 of 34 |
+| Stock vs edited weights, Claude Code | 34 vs 34 | 0.99x (0.84 to 1.14) |
+| Pi vs Claude Code, Muse mixed | 34 vs 34 | 1.19x (0.94 to 1.45) |
 
-Qwen4 is the [Huihui abliterated NVFP4](https://huggingface.co/huihui-ai) build of Qwen4 35B-A3B with 3-token MTP, on the same vLLM image. It is not the stock Qwen release. Under Claude Code it exhausted the call budget on 8 of the first 19 exercises, so that run was stopped and is excluded from the comparison. Its data stays in the results folder.
+Seven Qwen4 sessions hit the call budget or the time limit.
 
-## Kernels and memory
+## Multi-turn builds
 
-Muse's calibrated NVFP4 feed-forward projections run fastest on Marlin with BF16 activations for small batches and on CUTLASS with FP4 activations for large ones. The mixed kernel keeps both weight layouts and picks one by row count inside a PyTorch custom operator: Marlin up to 64 rows, which covers decode and captured CUDA graphs, CUTLASS above that. Attention and the DFlash2 assistant stay on Marlin. Tensor parallelism is unsupported.
+Each build is three user turns in one continued session.
 
-Keeping both layouts costs about 11 GiB. The previous long profile also reserved 18 GiB of KV cache, which vLLM reports as 1.31M tokens for a 409,600-token window. Right-sizing that pays for the second layout:
-
-| Long profile, 409,600 tokens | Weights loaded | KV cache | Total | Polyglot, Claude Code |
+| Build | Muse · Pi | Muse · Claude Code | Muse Marlin · Claude Code | Qwen4 Huihui · Pi |
 |---|---:|---:|---:|---:|
-| Marlin only, old 18 GiB KV | 20.6 GiB | 18 GiB | 38.6 GiB | 20.7 min |
-| **Mixed, 6 GiB KV (default)** | 31.6 GiB | 6 GiB | 37.6 GiB | 15.8 min |
-| Marlin only, 6 GiB KV | 20.6 GiB | 6 GiB | 26.6 GiB | 20.7 min |
+| 3D island in Three.js: scene, then animation and day/night, then orbit controls | 160 s | 258 s, turn 3 broke | 249 s | 147 s |
+| Weather dashboard: page, then saved dark mode and SVG chart, then 390 px layout | 173 s | 261 s | 225 s | 199 s |
+| Box-office app: seat holds, then confirm/cancel, then races and a report | 149 s | 148 s | 187 s | not run |
 
-Use `KERNEL=marlin` when memory is tight. The benchmark ran with 18 GiB of KV. Only the reservation changed afterwards.
+Short builds without tests are close. The gap opens on tasks with tests, where Qwen4 loops. In turn 3 of the 3D build, stock Muse under Claude Code imported a Three.js helper that was not vendored, so the page fails to load. The other scenes stayed under 60 draw calls with no console errors. Every dashboard kept its theme across reload, drew an SVG chart and had no horizontal scroll at 390 px. Every box-office submission passed 27/27 acceptance checks and its own tests. All Muse versions failed one review probe: a hold that expires during a lock wait still sells the seat twice.
 
-## Prefix cache and speculative decoding
+![3D island after each turn, one row per configuration](gallery/three-sheet.png)
+
+![Weather dashboard in light and saved dark mode, one row per configuration](gallery/ui-desktop.png)
+
+Per-turn screenshots for every session are in [`gallery/`](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/gallery).
+
+## Why it is fast
+
+### Mixed kernels
+
+Muse's NVFP4 feed-forward projections run fastest on Marlin with BF16 activations for small batches and on CUTLASS with FP4 activations for large ones. The mixed kernel keeps both weight layouts and picks one by row count inside a PyTorch custom operator: Marlin up to 64 rows (decode and captured CUDA graphs), CUTLASS above that (prefill). Agents resend a long prompt on every call, so prefill speed shows up in task time. Attention and the DFlash2 assistant stay on Marlin. Tensor parallelism is unsupported.
+
+### Prefix cache
 
 The edited model reran two 3-turn builds under Claude Code with prefix caching disabled:
 
@@ -61,21 +89,23 @@ The edited model reran two 3-turn builds under Claude Code with prefix caching d
 | Box-office feature | 132 s | 401 s (3.0x) | 19,728 vs 495,648 |
 | 3D scene | 246 s | 468 s (1.9x) | 26,116 vs 419,087 |
 
-Agents resend their whole history on every call, so cache reuse sat between 79% and 97% across all sessions.
+Cache reuse sat between 79% and 97% across all sessions.
 
-DFlash2 drafts 15 tokens per step. In these agent sessions 32% of drafted tokens were accepted on Polyglot, 34 to 39% on the visual builds and 40 to 47% on the box-office feature: 5.8 to 8.1 tokens per verification step.
+### Speculative decoding
 
-## Multi-turn builds
+DFlash2 drafts 15 tokens per step. In agent sessions it accepted 32% of drafted tokens on Polyglot, 34 to 39% on the visual builds and 40 to 47% on the box-office feature: 5.8 to 8.1 tokens per verification step.
 
-Each build is three user turns in one continued session. Screenshots and auto-checks are in the [gallery](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/gallery).
+## Memory
 
-| Build | Muse · Pi | Muse · Claude Code | Muse, Marlin · Claude Code | Qwen4 · Pi |
+Keeping both weight layouts costs about 11 GiB. The old long profile also reserved 18 GiB of KV cache, which vLLM reported as 1.31M tokens for a 409,600-token window. Only Glimmer's 13 global-attention layers grow with context. The 39 sliding-window layers keep a fixed window, so 6 GiB is enough:
+
+| Long profile, 409,600 tokens | Weights | KV cache | Total | Polyglot, Claude Code |
 |---|---:|---:|---:|---:|
-| 3D island in Three.js: scene, then animation and day/night, then orbit controls | 160 s | 258 s, turn 3 broke | 249 s | 147 s |
-| Weather dashboard: page, then saved dark mode and SVG chart, then 390 px layout | 173 s | 261 s | 225 s | 199 s |
-| Box-office app: seat holds, then confirm/cancel, then races and a report | 149 s | 148 s | 187 s | not run |
+| Marlin only, old 18 GiB KV | 20.6 GiB | 18 GiB | 38.6 GiB | 20.7 min |
+| **Mixed, 6 GiB KV (default)** | 31.6 GiB | 6 GiB | 37.6 GiB | 15.8 min |
+| Marlin only, 6 GiB KV | 20.6 GiB | 6 GiB | 26.6 GiB | 20.7 min |
 
-All dashboards passed the automatic checks: theme toggle saved across reload, SVG chart present, no horizontal scroll at 390 px. In turn 3 of the 3D build, stock Muse under Claude Code imported a Three.js helper that was not vendored, so the page fails to load. The other scenes stayed under 60 draw calls with no console errors. Every box-office submission passed 27/27 acceptance checks and its own tests. All Muse versions failed the same review probe: a hold that expires during a lock wait still sells the seat twice.
+The benchmark ran with 18 GiB of KV. Only the reservation changed afterwards. On Thor, vLLM reports 436,629 cache tokens for 6 GiB and 1,160,826 for 15 GiB. Use `KERNEL=marlin` when memory is tight.
 
 ## Install
 
@@ -98,17 +128,15 @@ The server listens on loopback port 18003 in the foreground. Keep it private. In
 
 The default is [Meta's NVFP4 checkpoint](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4) and its [assistant](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant). For the [community edit by Bzzimmy](https://huggingface.co/Bzzimmy/Muse-Glimmer-1.5-30B-NVFP4-Uncensored) (rows marked *edited*), replace the fetch command with `python3 fetch.py --abl` and set `export MODEL=abl` before running the launcher. This changes model behavior. Review the model card before use. Each download is pinned and hash checked.
 
-### Long context and one image
+### Profiles
 
-```bash
-./muse "$DEVICE" vision
-PROFILE=long ./muse "$DEVICE" serve   # 409,600 tokens, 6 GiB KV cache
-PROFILE=max ./muse "$DEVICE" serve    # 1,048,576 tokens, 15 GiB KV cache
-```
+| Command | Context | KV cache | Notes |
+|---|---:|---:|---|
+| `./muse "$DEVICE" serve` | 32,768 | 2 GiB | text only, 2 parallel requests |
+| `PROFILE=long ./muse "$DEVICE" serve` | 409,600 | 6 GiB | text and one image |
+| `PROFILE=max ./muse "$DEVICE" serve` | 1,048,576 | 15 GiB | starts and answers on Thor, no long-context quality run yet |
 
-Only Glimmer's 13 global-attention layers grow their KV cache with context. The 39 sliding-window layers keep a fixed window. vLLM reports 436,629 cache tokens for 6 GiB and 1,160,826 for 15 GiB on Thor. The `max` profile starts and answers on Thor. It has no long-context quality run yet.
-
-The CPU conversion expands only the shared vision shard into a separate BF16 overlay for this vLLM loader. Original files stay intact. The shorter profile is text only. If the runtime reports insufficient free CUDA memory, release other GPU workloads first. The launcher does not clear host caches.
+Run `./muse "$DEVICE" vision` once before the long or max profile. The CPU conversion expands only the shared vision shard into a separate BF16 overlay for this vLLM loader. Original files stay intact. The shorter profile is text only. If the runtime reports insufficient free CUDA memory, release other GPU workloads first. The launcher does not clear host caches.
 
 ### Spark verification and tuning
 
@@ -142,13 +170,21 @@ MAX_THINKING_TOKENS=0 claude --strict-mcp-config --model "$model"
 
 For long mode change the client window to 409600 and allow a long first response, for example `API_TIMEOUT_MS=1800000`. This example runs the CLI on the host. The server provides no authentication or sandbox for client-side tools.
 
-## Reproduction
+## Reproduce
 
-`python3 -m unittest discover -s tests -v` checks launcher arguments and that this README matches the committed results. No GPU needed.
+`python3 -m unittest discover -s tests -v` checks launcher arguments and that the Polyglot table above matches `results/agents/polyglot.csv`. No GPU needed.
 
-The agent benchmark (the "harness") is in `agentbench/`. `make_polyglot.py` builds the 34 suites from a polyglot-benchmark checkout. `orchestrate.sh` switches the GPU host between configurations over SSH (`THOR=user@host`) and runs each session with `run.py`, which starts the harness in a network-isolated container and relays its model calls through a socket while recording timing and vLLM counters. `grade_polyglot.py`, `grade.sh`, `render_visual.mjs` and `stats.py` produce the grades, screenshots, render checks and paired statistics. Per-session data, final code and full transcripts (`transcripts.tar.xz`) are in `results/agents/`. Server arguments for each configuration are in `results/agents/servers/`.
+The agent benchmark is in `agentbench/`:
 
-Earlier single-request measurements (time to first token, decode rate, the 6,356-token ledger prompt, and Pi tool calls at 261K and 408K tokens) remain in `results/` with the scripts in `benchmarks/`.
+* `make_polyglot.py` builds the 34 suites from a polyglot-benchmark checkout.
+* `orchestrate.sh` switches the GPU host between configurations over SSH (`THOR=user@host`) and runs each session with `run.py`. It starts the agent CLI in a network-isolated container and relays its model calls through a socket while recording timing and vLLM counters.
+* `grade_polyglot.py`, `grade.sh`, `render_visual.mjs` and `stats.py` produce grades, screenshots, render checks and paired statistics.
+
+Per-session data, final code and full transcripts (`transcripts.tar.xz`) are in `results/agents/`. Earlier single-request measurements are in `results/`, with their scripts in `benchmarks/`.
+
+## Limits
+
+One machine and one run per configuration, at temperature 0. DGX Spark commands are tested for argument construction only. The 1M profile has no long-context quality run. Qwen4 numbers describe the Huihui build on this setup, not stock Qwen4.
 
 ## Credits and scope
 
