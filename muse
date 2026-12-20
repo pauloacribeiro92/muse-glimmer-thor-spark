@@ -48,10 +48,14 @@ if [[ $action == vision ]]; then
 fi
 case $profile in
  short) ctx=32768; slots=2; kv=2147483648; mode=(--language-model-only) ;;
- long) ctx=409600; slots=1; kv=19327352832
+ long|max)
+  # Only the 13 global-attention layers grow with context: 6 GiB holds ~436K
+  # tokens and 15 GiB ~1.16M (vLLM "GPU KV cache size" on Thor).
+  ctx=409600; slots=1; kv=6442450944
+  [[ $profile == max ]] && { ctx=1048576; kv=16106127360; }
   mode=(--limit-mm-per-prompt '{"image":1,"video":0}' --skip-mm-profiling)
   cmd+=(-v "$root/overlay/$vision:/model/$vision:ro") ;;
- *) echo 'PROFILE must be short or long' >&2; exit 2 ;;
+ *) echo 'PROFILE must be short, long or max' >&2; exit 2 ;;
 esac
 if [[ ${DRY_RUN:-0} != 1 ]]; then
  test -f "$root/overlay/muse_glimmer.py" && test -s "$model/$vision" && test -s "$root/models/draft/model.safetensors" || {
@@ -60,7 +64,7 @@ if [[ ${DRY_RUN:-0} != 1 ]]; then
   (cd "$root/cu130" && sha256sum --quiet -c ../../cu130.sha256)
   test -d /usr/local/cuda-13.0 || { echo "CUDA 13.0 toolkit required" >&2; exit 1; }
  fi
- if [[ $profile == long && ! -s "$root/overlay/$vision" ]]; then
+ if [[ $profile != short && ! -s "$root/overlay/$vision" ]]; then
   echo "Run ./muse $platform vision first" >&2; exit 1
  fi
 fi

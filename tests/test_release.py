@@ -27,7 +27,13 @@ class Recipe(unittest.TestCase):
         self.assertIn("TORCH_CUDA_ARCH_LIST=11.0", cmd)
         self.assertEqual(sum("/cu130/" in part for part in cmd), 3)
         self.assertIn("127.0.0.1", cmd)
-        self.assertIn("19327352832", cmd)
+        self.assertIn("6442450944", cmd)
+        self.assertTrue(any("/overlay/model-00005" in part for part in cmd))
+
+    def test_max(self):
+        (cmd,) = launch("thor", PROFILE="max")
+        self.assertEqual(cmd[cmd.index("--max-model-len") + 1], "1048576")
+        self.assertEqual(cmd[cmd.index("--kv-cache-memory-bytes") + 1], "16106127360")
         self.assertTrue(any("/overlay/model-00005" in part for part in cmd))
 
     def test_spark(self):
@@ -62,23 +68,31 @@ class Recipe(unittest.TestCase):
             self.assertEqual(row["count"], row["turns"][0]["usage"]["input"])
             self.assertLessEqual(abs(n - row["count"] - 1100), 1)
 
-    def test_readme_ledger(self):
+    def test_readme_polyglot(self):
         import csv
 
-        with open(ROOT / "results/timing.csv") as f:
-            runs = {r["run"]: r["ledger_correct"] for r in csv.DictReader(f)}
-        row = next(
-            line
-            for line in (ROOT / "README.md").read_text().splitlines()
-            if line.startswith("| Ledger correct |")
-        )
-        marlin, mixed = [c.strip() for c in row.strip("|").split("|")[1:3]]
-        for cell, run in (
-            (marlin, "muse-abl-answer-long-marlin"),
-            (mixed, "muse-abl-answer-long-dual"),
-        ):
-            self.assertEqual(cell.startswith("Yes"), runs[run] == "True", run)
-
+        rows = {}
+        with open(ROOT / "results/agents/polyglot.csv") as f:
+            for r in csv.DictReader(f):
+                rows.setdefault(r["config"], []).append(r)
+        labels = {
+            "| Muse, mixed · Pi": "stock-dual-pi",
+            "| Muse edited, mixed · Claude Code": "abl-dual-claude",
+            "| Muse, mixed · Claude Code": "stock-dual-claude",
+            "| Muse, Marlin only · Claude Code": "stock-marlin-claude",
+            "| Qwen4 35B-A3B · Pi": "qwen-pi",
+        }
+        lines = (ROOT / "README.md").read_text().splitlines()
+        for prefix, config in labels.items():
+            line = next(l for l in lines if l.startswith(prefix + " "))
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            data = rows[config]
+            passed = sum(r["passed"] == "True" for r in data)
+            minutes = sum(float(r["wall_s"]) for r in data) / 60
+            calls = sum(int(r["calls"]) for r in data)
+            self.assertEqual(cells[-4], f"{passed}/{len(data)}", config)
+            self.assertEqual(cells[-3], f"{minutes:.1f} min", config)
+            self.assertEqual(cells[-1], str(calls), config)
 
 if __name__ == "__main__":
     unittest.main()
