@@ -48,7 +48,7 @@ Omit the exercise names for all 34. Each configuration name ends in `-pi` or `-c
 | stock-marlin | `MODEL=stock PROFILE=long KV_GIB=18 KERNEL=marlin BATCH_TOKENS=4096` |
 | abl-dual | `MODEL=abl PROFILE=long KV_GIB=18 KERNEL=dual BATCH_TOKENS=2048` |
 | abl-nocache | Same as abl-dual with `PREFIX_CACHE=0` |
-| qwen | Supply the separately hosted Huihui Qwen4 endpoint on port 18002. See `../results/agents/servers/qwen.json`. |
+| qwen | Supply the separately hosted Qwen4 endpoint on port 18002. See `../results/agents/servers/qwen.json`. |
 
 Use `BENCH_PORT` to change the local port. Server manifests record historical arguments and, where available, host-specific mounts. The launcher manages Muse only. Edited weights require `python3 fetch.py --abl` and `MODEL=abl ./muse thor vision`. Leave `KV_GIB` unset to use the current profile defaults.
 

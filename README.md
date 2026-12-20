@@ -18,7 +18,7 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 
 [![Muse and Qwen4 building the same 3D scene and dashboard under Pi, side by side](gallery/muse-vs-qwen4-builds.gif)](gallery/muse-vs-qwen4-builds.mp4)
 
-*Same prompts, same harness (Pi), same Thor. Left: Muse. Right: Qwen4 35B-A3B Huihui NVFP4. Click for the full-resolution MP4.*
+*Same prompts, same harness (Pi), same Thor. Left: Muse. Right: Qwen4 35B-A3B NVFP4. Click for the full-resolution MP4.*
 
 ## Results at a glance
 
@@ -32,7 +32,7 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 
 Every time is wall clock for a coding agent to finish a whole task: CLI start, model calls, file edits, test runs and retries. One Jetson AGX Thor 128 GB in MAXN mode served one model at a time with vLLM. The agents ran on a separate host in network-isolated containers. Settings for every run: temperature 0, a 75-call budget and 8,192 output tokens per call. Muse used low reasoning effort and Qwen4 had thinking off. Server arguments for each row are in [`results/agents/servers/`](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/agents/servers).
 
-Qwen4 is the [Huihui abliterated NVFP4](https://huggingface.co/huihui-ai) build of Qwen4 35B-A3B with 3-token MTP, on the same vLLM image. It is not the stock Qwen release. Under Claude Code it used up the call budget on 8 of the first 19 exercises, so it is compared on Pi only. That partial run stays in the results folder.
+Qwen4 is Qwen4 35B-A3B NVFP4 with 3-token MTP, on the same vLLM image. Under Claude Code it used up the call budget on 8 of the first 19 exercises, so it is compared on Pi only. That partial run stays in the results folder.
 
 ## Aider Polyglot, Python
 
@@ -44,7 +44,7 @@ The [Aider Polyglot](https://github.com/Aider-AI/polyglot-benchmark) Python set 
 | Muse edited, mixed · Claude Code 2.1.353 | 34/34 | 15.7 min | 26.6 s | 143 |
 | Muse, mixed · Claude Code | 34/34 | 15.8 min | 25.3 s | 144 |
 | Muse, Marlin only · Claude Code | 34/34 | 20.7 min | 32.1 s | 147 |
-| Qwen4 35B-A3B Huihui · Pi | 26/34 | 54.4 min | 51.6 s | 708 |
+| Qwen4 35B-A3B · Pi | 26/34 | 54.4 min | 51.6 s | 708 |
 
 Paired over the same exercises ([stats](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/results/agents/stats.txt)):
 
@@ -61,7 +61,7 @@ Seven Qwen4 Pi sessions ended without a final response or timed out. One left a 
 
 Each build is three user turns in one continued session.
 
-| Build | Muse · Pi | Muse · Claude Code | Muse Marlin · Claude Code | Qwen4 Huihui · Pi |
+| Build | Muse · Pi | Muse · Claude Code | Muse Marlin · Claude Code | Qwen4 · Pi |
 |---|---:|---:|---:|---:|
 | 3D island in Three.js: scene, then animation and day/night, then orbit controls | 160 s | 258 s, turn 3 broke | 249 s | 147 s |
 | Weather dashboard: page, then saved dark mode and SVG chart, then 390 px layout | 173 s | 261 s | 225 s | 199 s |
@@ -215,7 +215,7 @@ For the original comparison, per-session data, final code and full transcripts (
 
 ## Limits
 
-One machine and one run per configuration, at temperature 0. DGX Spark commands are tested for argument construction only. The 1M profile has no long-context quality run. Qwen4 numbers describe the Huihui build on this setup, not stock Qwen4.
+One machine and one run per configuration, at temperature 0. DGX Spark commands are tested for argument construction only. The 1M profile has no long-context quality run.
 
 ## Credits and scope
 

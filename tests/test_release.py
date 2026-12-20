@@ -155,7 +155,7 @@ class Recipe(unittest.TestCase):
             "| Muse edited, mixed · Claude Code": "abl-dual-claude",
             "| Muse, mixed · Claude Code": "stock-dual-claude",
             "| Muse, Marlin only · Claude Code": "stock-marlin-claude",
-            "| Qwen4 35B-A3B Huihui · Pi": "qwen-pi",
+            "| Qwen4 35B-A3B · Pi": "qwen-pi",
         }
         lines = (ROOT / "README.md").read_text().splitlines()
         for prefix, config in labels.items():
