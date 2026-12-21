@@ -26,13 +26,24 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 * **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
 * **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
+* **Long context on Thor:** with `FA4=1`, a 383K-token prompt prefilled in 271 s instead of 512 s and decoded at 27.6 instead of 13.2 tokens/s, recovering all four planted records.
 * **Four concurrent sessions** ran on one Thor. In a separate Claude Code test, all 68 submissions passed across four DFlash2 draft lengths.
 
 ## Optional Thor tuning
 
-On edited Muse, `BATCH_TOKENS=1024 BF16_PREFILL=1` reduced a 32K retrieval request from 21.3 to 17.4 seconds versus the same batch budget without BF16 copies (three runs each). Allow **14 GiB extra** for those copies. The first concurrent burst slowed down.
+**FlashAttention 4 is the biggest single switch on Thor.** The pinned vLLM image ships FA4 and it runs on SM 11.0, but vLLM only selects it for compute capability 10.x, so Thor falls back to FA2. `FA4=1` forces it. On one 383,399-token conversation with the edited model:
 
-With experimental `PACKED_DECODE=1`, one 383,399-token conversation took 515 seconds instead of 531. Its 256-token follow-up fell from 19.34 to 11.14 seconds. Both versions recovered four synthetic records. [See the measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). Both switches default to off and require the Thor dual kernel. The original agent results below predate these trials.
+| Attention | Records recovered | First request (prefill + answer) | 256-token follow-up |
+|---|---:|---:|---:|
+| FA2 (vLLM default on Thor) | 4/4 | 511.9 s | 19.34 s (13.2 tok/s) |
+| Packed FA2 (`PACKED_DECODE=1`) | 4/4 | 503.9 s | 11.14 s (23.0 tok/s) |
+| **FA4 (`FA4=1`)** | 4/4 | **271.0 s** | **9.27 s (27.6 tok/s)** |
+
+FA4 uses Blackwell tensor-core instructions and groups the 16 query heads that share each KV head. One global-attention layer at 131K context prefilled a 1,024-token chunk in 18.7 ms instead of 51.7 ms, and verified 16 draft tokens in 0.66 ms instead of 4.06 ms. Outputs differed from FA2 by at most 0.0002. Four short checks (coding, retrieval, ledger, a two-turn Claude Code task) passed three times. FA4 is untested on Spark.
+
+`BATCH_TOKENS=1024 BF16_PREFILL=1` reduced a 32K retrieval request from 21.3 to 17.4 seconds (three runs each). Allow **14 GiB extra** for the BF16 copies. The first concurrent burst slowed down.
+
+Recommended Thor launch for long sessions: `MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 FA4=1 ./muse thor serve`. `PACKED_DECODE=1` remains as an FA2 fallback; it cannot be combined with FA4. [Measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). All three switches default to off. The original agent results below predate these trials.
 
 ## How it was measured
 

@@ -22,7 +22,7 @@ for group, config in sorted({(r["group"], r["config"]) for r in rows}):
         *(round(mean(r[key] for r in runs), 3) for key in ("retrieve_s", "agent_s")),
         *(round(rate(a, b), 2) for a, b in ((0, 1), (1, 3), (0, 3))),
     )
-for name in ("fa2", "packed"):
+for name in ("fa2", "packed", "fa4"):
     r = json.loads((root / f"{name}.json").read_text())
     print(
         name,

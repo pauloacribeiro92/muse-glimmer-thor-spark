@@ -10,8 +10,22 @@ One run per configuration on the edited 30B checkpoint, DFlash2 with 15 draft to
 |---|---:|---:|---:|---:|
 | [FA2](fa2.json) | 4/4 | 511.9 s | 19.34 s | 531.24 s |
 | [Packed FA2](packed.json) | 4/4 | 503.9 s | 11.14 s | 515.04 s |
+| [FA4](fa4.json) | 4/4 | 271.0 s | 9.27 s | 280.27 s |
 
 The follow-up went from 13.2 to 23.0 output tokens/s (1.74×). The whole exchange saved 16.2 seconds (3.0%). The first request includes generating the answer. The second includes a small additional prompt, with 383,469 total input tokens. The API omitted cache-hit counts. Both answers matched the four lines exactly on review. The follow-up forced 256 tokens for timing only. This test measures lookup in synthetic filler. It says little about reasoning over a large codebase or accuracy at a million tokens.
+
+FA4 halved the first request and decoded at 27.6 tokens/s, 2.1x FA2. vLLM picks FA4 only for compute capability 10.x; `FA4=1` passes `--attention-config.flash_attn_version=4`. One global layer, kernel only, against a paged BF16 cache:
+
+| Case | FA2 | Packed FA2 | FA4 |
+|---|---:|---:|---:|
+| Prefill chunk of 1,024 at 32,768 | 12.82 ms | n/a | 4.64 ms |
+| Prefill chunk of 1,024 at 131,072 | 51.72 ms | n/a | 18.69 ms |
+| Verify of 16 at 32,768 | 1.03 ms | 0.71 ms | 0.22 ms |
+| Verify of 16 at 131,072 | 4.06 ms | 1.02 ms | 0.66 ms |
+
+Maximum difference from FA2 was 0.0002. [Short checks with FA4](fa4-canaries.json) passed three times: once on a fresh server after a cold start, twice on the same running server (the second retrieval hit the prefix cache).
+
+Quantized KV does not speed decode once heads are grouped. A Triton kernel with the same grouping took 1.19 ms with BF16 KV, 1.61 ms with FP8 and 4.09 ms with NVFP4 for one request at 131,072 tokens. Grouped verification is compute-bound at about 256 FLOPs per KV byte, so a smaller cache only adds capacity.
 
 Packed decode groups the 16 query heads sharing each KV head, divides the prefix into 32,768-token segments, and merges their attention results with a causal tail. It covers the 13 global layers for the pinned FA2 layout. Sliding-window and draft layers keep their normal path. Contexts through 4,096 tokens retain FA2 outputs. The extra kernels still launch on short requests. An earlier version failed the coding check. The guarded version passed once after the long run. We need repeated short-session measurements before recommending it as a default.
 
@@ -46,6 +60,11 @@ MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 PACKED_DECODE=1 ./mu
 # From a second shell
 python3 benchmarks/long_recall.py candidate.json 400000
 docker logs muse15-thor 2>&1 | grep 'Muse packed FA2 decode'
+
+# FA4, after stopping the packed server
+MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 FA4=1 ./muse thor serve
+python3 benchmarks/long_recall.py fa4.json 400000
+docker logs muse15-thor 2>&1 | grep 'FlashAttention version 4'
 ```
 
 The target controls the number of filler records. Use the reported prompt length for comparisons. The benchmark now requires exactly four matching lines in order and a full follow-up. The public launcher adds layout guards and isolates compiled caches. BF16 initialization uses a separate seeded generator and rejects invalid reference norms and nonfinite errors. The timings above precede that packaging work.

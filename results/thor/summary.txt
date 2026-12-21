@@ -9,3 +9,4 @@ threshold 32-2048 1 0 22.398 22.972 117.44 107.89 110.9
 threshold 64-2048 1 0 22.573 24.392 115.52 120.1 118.53
 fa2 first_s 511.9 follow_s 19.34 total_s 531.24
 packed first_s 503.9 follow_s 11.14 total_s 515.04
+fa4 first_s 271.0 follow_s 9.27 total_s 280.27

@@ -16,6 +16,16 @@ case $rows in 32|64|128|256|512) ;; *) echo "Invalid row cutoff" >&2; exit 2 ;; 
 root=$PWD/.runtime
 bf16=${BF16_PREFILL:-0}
 packed=${PACKED_DECODE:-0}
+fa4=${FA4:-0}
+case $fa4 in
+ 0) ;;
+ 1)
+  # vLLM selects FA4 only for compute capability 10.x. It runs on Thor (11.0); untested on Spark.
+  [[ $platform == thor && $action == serve ]] || { echo "FA4 requires ./muse thor serve" >&2; exit 2; }
+  [[ $packed == 0 ]] || { echo "FA4 replaces PACKED_DECODE; set only one" >&2; exit 2; }
+  ;;
+ *) echo "FA4 must be 0 or 1" >&2; exit 2 ;;
+esac
 case "$bf16:$packed" in
  0:0) ;;
  1:0|0:1|1:1)
@@ -139,6 +149,8 @@ case $action in
  serve) ;;
  *) echo 'Choose vision, verify, profile or serve' >&2; exit 2 ;;
 esac
+fa4_args=()
+[[ $fa4 == 0 ]] || fa4_args=(--attention-config.flash_attn_version=4)
 if [[ $kernel == dual ]]; then
  # Spark uses the same threshold provisionally. Test both kernel paths before loading.
  if [[ $platform == spark ]]; then verify; fi
@@ -154,4 +166,4 @@ run "${cmd[@]}" --network host --name "muse15-$platform" -v "$root/models/draft:
  --disable-flashinfer-autotune --kernel-config.linear_backend marlin --gpu-memory-utilization 0.19 \
  --max-model-len "$ctx" --max-num-batched-tokens "$batch" --max-num-seqs "$slots" --kv-cache-memory-bytes "$kv" \
  --max-cudagraph-capture-size "$graph" "$cache" \
- --speculative-config "$spec"
+ --speculative-config "$spec" ${fa4_args[@]+"${fa4_args[@]}"}
