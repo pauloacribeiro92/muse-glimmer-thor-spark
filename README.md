@@ -26,8 +26,8 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 * **Thor defaults in agent work:** with FA4, BF16 prefill and 1,024-token chunks, Claude Code finished Polyglot in 13.5 min instead of 15.7 (1.16x, 95% CI 1.07 to 1.26, same weights) and Pi in 11.2 min. Still 34/34.
 * **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
-* **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
-* **Long context on Thor:** with FA4 (now the Thor default), a 383K-token prompt prefilled in 271 s instead of 512 s and decoded at 27.6 instead of 13.2 tokens/s, recovering all four planted records.
+* **Memory on Thor** — The mixed MLP adds about 11 GiB over Marlin. BF16 prefill copies add another 13.96 GiB. With the current Thor settings, the long profile reserves about 51.5 GiB for weights and KV combined, compared with 38.6 GiB for the original Marlin long profile.
+* **Long context on Thor** — The first 383,399-token request took 271.0 s with FA4 and 511.9 s with FA2, including the answer. Both recovered all four records. A separate 256-token follow-up ran at 27.6 and 13.2 tokens/s respectively.
 * **Four concurrent sessions** ran on one Thor. In a separate Claude Code test, all 68 submissions passed across four DFlash2 draft lengths.
 
 ## Thor tuning, on by default
@@ -44,7 +44,7 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 
 FA4 uses Blackwell tensor-core instructions and groups the 16 query heads that share each KV head. One global-attention layer at 131K context prefilled a 1,024-token chunk in 18.7 ms instead of 51.7 ms, and verified 16 draft tokens in 0.66 ms instead of 4.06 ms. Outputs differed from FA2 by at most 0.0002. Four short checks (coding, retrieval, ledger, a two-turn Claude Code task) passed three times. FA4 is untested on Spark.
 
-BF16 prefill copies reduced a 32K retrieval request from 21.3 to 17.4 seconds at 1,024-token chunks (three runs each). They cost **14 GiB extra** and slow the first concurrent burst after start. With `KERNEL=marlin` they stay off.
+BF16 prefill copies reduced a 32K retrieval request from 21.3 to 17.4 seconds at 1,024-token chunks (three runs each). They cost **13.96 GiB extra** on top of the mixed MLP and slow the first concurrent burst after start. With `KERNEL=marlin` they stay off.
 
 For long sessions on Thor: `MODEL=abl PROFILE=parallel ./muse thor serve`. `PACKED_DECODE=1` remains as an FA2 fallback and turns FA4 off. [Measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). Rows marked "Thor defaults" below were rerun with these settings on the edited model. The other agent rows predate them; reproducing those needs `FA4=0 BF16_PREFILL=0 BATCH_TOKENS=2048`.
 
@@ -139,19 +139,20 @@ The [measurements and solutions](https://github.com/pauloacribeiro92/muse-glimme
 
 ## Memory
 
-Keeping both weight layouts costs about 11 GiB. The old long profile also reserved 18 GiB of KV cache, which vLLM reported as 1.31M tokens for a 409,600-token window. Only Glimmer's 13 global-attention layers grow with context. The 39 sliding-window layers keep a fixed window, so 6 GiB is enough:
+Keeping both MLP layouts costs about 11 GiB over Marlin. The additional 13.96 GiB for BF16 attention and draft-model weights applies when BF16 prefill is enabled. The old long profile also reserved 18 GiB of KV cache, which vLLM reported as 1.31M tokens for a 409,600-token window. Only Glimmer's 13 global-attention layers grow with context. The 39 sliding-window layers keep a fixed window, so 6 GiB covers one long session. The table separates historical runs from the current Thor settings.
 
 | Configuration | Weights | KV cache | Weights + KV | Full Polyglot, Claude Code |
 |---|---:|---:|---:|---:|
 | Marlin, historical long | 20.6 GiB | 18 GiB | 38.6 GiB | 20.7 min |
-| Mixed, historical long | 31.6 GiB | 18 GiB | 49.6 GiB | 15.8 min |
-| Mixed, default long | 31.6 GiB | 6 GiB | 37.6 GiB | — |
-| Marlin, default long | 20.6 GiB | 6 GiB | 26.6 GiB | — |
-| Mixed, max | 31.6 GiB | 15 GiB | 46.6 GiB | — |
-| Mixed, parallel | 31.6 GiB | 32 GiB | 63.6 GiB | — |
-| Mixed, parallel, BF16 prefill (Thor default) | 45.5 GiB | 32 GiB | 77.5 GiB | — |
+| Mixed, historical long, BF16 off | 31.6 GiB | 18 GiB | 49.6 GiB | 15.8 min |
+| Mixed, long, BF16 off | 31.6 GiB | 6 GiB | 37.6 GiB | — |
+| Mixed, long, BF16 on (current Thor) | ~45.5 GiB | 6 GiB | ~51.5 GiB | — |
+| Marlin, long | 20.6 GiB | 6 GiB | 26.6 GiB | — |
+| Mixed, max, BF16 off | 31.6 GiB | 15 GiB | 46.6 GiB | — |
+| Mixed, parallel, BF16 off | 31.6 GiB | 32 GiB | 63.6 GiB | — |
+| Mixed, parallel, BF16 on (current Thor) | 45.5 GiB | 32 GiB | 77.5 GiB | — |
 
-The sums exclude activations, graph buffers and runtime overhead. A dash means no full 34-exercise run with that reservation.
+The long BF16 row uses the measured BF16 weight footprint plus the long KV reservation. The sums exclude activations, graph buffers and runtime overhead. A dash means no full 34-exercise run with that reservation.
 
 Both new mixed profiles started and answered short requests on Thor. vLLM reports 436,629 cache tokens for 6 GiB and 1,160,826 for 15 GiB. Use `KERNEL=marlin` when memory is tight.
 
