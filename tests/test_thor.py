@@ -31,7 +31,7 @@ class Thor(unittest.TestCase):
                         packed == "1",
                     )
                 suffix = ("-bf16" if bf16 == "1" else "") + (
-                    "-packed" if packed == "1" else ""
+                    "-packed" if packed == "1" else "-fp8"
                 )
                 self.assertIn("thor-dual-64" + suffix + ":/root/.cache", " ".join(cmd))
         for flag in ("BF16_PREFILL", "PACKED_DECODE"):
@@ -69,6 +69,33 @@ class Thor(unittest.TestCase):
         ]:
             with self.assertRaises(subprocess.CalledProcessError):
                 launch(device, **opts)
+
+    def test_fp8_attention(self):
+        (cmd,) = launch("thor")
+        for flag, value in [("--kv-cache-dtype", "fp8"),
+                            ("--kv-cache-dtype-skip-layers", "sliding_window")]:
+            self.assertEqual(cmd[cmd.index(flag) + 1], value)
+        for name, path in [
+            ("fp8_cute_interface.py", "vllm_flash_attn/cute/interface.py"),
+            ("fp8_fa_utils.py", "v1/attention/backends/fa_utils.py"),
+            ("fp8_platform_interface.py", "platforms/interface.py"),
+        ]:
+            mount = f"/overlay/{name}:/usr/local/lib/python3.14/dist-packages/vllm/{path}:ro"
+            self.assertTrue(any(arg.endswith(mount) for arg in cmd), mount)
+
+        (off,) = launch("thor", FP8_ATTN="0")
+        self.assertIn("--attention-config.flash_attn_version=4", off)
+        self.assertIn("thor-dual-64-bf16:/root/.cache", " ".join(off))
+        for args in (off, launch("thor", FA4="0")[-1], launch("thor", PACKED_DECODE="1")[-1],
+                     launch("thor", KERNEL="marlin")[-1], launch("spark")[-1]):
+            self.assertNotIn("--kv-cache-dtype", args)
+            self.assertNotIn("--kv-cache-dtype-skip-layers", args)
+            self.assertNotIn("/overlay/fp8_", " ".join(args))
+            self.assertNotIn("-fp8:/root/.cache", " ".join(args))
+        with self.assertRaises(subprocess.CalledProcessError):
+            launch("thor", FA4="0", FP8_ATTN="1")
+        with self.assertRaises(subprocess.CalledProcessError):
+            launch("thor", FP8_ATTN="2")
 
     def test_results(self):
         out = subprocess.check_output(

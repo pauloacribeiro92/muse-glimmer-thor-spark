@@ -14,7 +14,7 @@ port=${PORT:-18003}
 rows=${MARLIN_MAX_ROWS:-64}
 case $rows in 32|64|128|256|512) ;; *) echo "Invalid row cutoff" >&2; exit 2 ;; esac
 root=$PWD/.runtime
-# Thor serving defaults to the fastest measured setup: BF16 prefill copies, FA4 attention
+# Thor serving defaults to the fastest measured setup: BF16 prefill copies, FA4 FP8 attention
 # and 1,024-token prefill chunks with the dual kernel. Set any switch to 0 to opt out.
 tuned=0
 [[ $platform == thor && $kernel == dual && $action == serve ]] && tuned=1
@@ -31,6 +31,14 @@ case $fa4 in
   [[ $packed == 0 ]] || { echo "FA4 replaces PACKED_DECODE; set only one" >&2; exit 2; }
   ;;
  *) echo "FA4 must be 0 or 1" >&2; exit 2 ;;
+esac
+fp8_default=0
+[[ $fa4 == 1 ]] && fp8_default=$fa4_default
+fp8=${FP8_ATTN:-$fp8_default}
+case $fp8 in
+ 0) ;;
+ 1) [[ $fa4 == 1 ]] || { echo "FP8_ATTN requires FA4=1" >&2; exit 2; } ;;
+ *) echo "FP8_ATTN must be 0 or 1" >&2; exit 2 ;;
 esac
 case "$bf16:$packed" in
  0:0) ;;
@@ -112,8 +120,16 @@ if [[ $packed == 1 ]]; then
  done
  cmd+=(-e MUSE_PACKED_DECODE=1)
 fi
+if [[ $fp8 == 1 ]]; then
+ extra+=-fp8
+ cmd+=(-v "$root/overlay/fp8_cute_interface.py:$lib/vllm_flash_attn/cute/interface.py:ro"
+       -v "$root/overlay/fp8_fa_utils.py:$lib/v1/attention/backends/fa_utils.py:ro"
+       -v "$root/overlay/fp8_platform_interface.py:$lib/platforms/interface.py:ro")
+fi
 if [[ -n $extra && ${DRY_RUN:-0} != 1 ]]; then
- (cd "$root/overlay" && sha256sum --quiet -c - <<'DIGESTS'
+ digests=(-)
+ [[ $fp8 == 1 ]] && digests+=(../../fp8.sha256)
+ (cd "$root/overlay" && sha256sum --quiet -c "${digests[@]}" <<'DIGESTS'
 3dd341bd42d4f66877fee62e3f2032d1d6cecba3cfe7284a1e68aec49f2e189a  marlin.py
 56cf40744f2fdd4fccaea3aa89b7842960878676358871197167f320f4aa15b8  flash_attn.py
 DIGESTS
@@ -157,6 +173,7 @@ case $action in
 esac
 fa4_args=()
 [[ $fa4 == 0 ]] || fa4_args=(--attention-config.flash_attn_version=4)
+[[ $fp8 == 0 ]] || fa4_args+=(--kv-cache-dtype fp8 --kv-cache-dtype-skip-layers sliding_window)
 if [[ $kernel == dual ]]; then
  # Spark uses the same threshold provisionally. Test both kernel paths before loading.
  if [[ $platform == spark ]]; then verify; fi
