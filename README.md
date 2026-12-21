@@ -26,24 +26,26 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 * **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
 * **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
-* **Long context on Thor:** with `FA4=1`, a 383K-token prompt prefilled in 271 s instead of 512 s and decoded at 27.6 instead of 13.2 tokens/s, recovering all four planted records.
+* **Long context on Thor:** with FA4 (now the Thor default), a 383K-token prompt prefilled in 271 s instead of 512 s and decoded at 27.6 instead of 13.2 tokens/s, recovering all four planted records.
 * **Four concurrent sessions** ran on one Thor. In a separate Claude Code test, all 68 submissions passed across four DFlash2 draft lengths.
 
-## Optional Thor tuning
+## Thor tuning, on by default
 
-**FlashAttention 4 is the biggest single switch on Thor.** The pinned vLLM image ships FA4 and it runs on SM 11.0, but vLLM only selects it for compute capability 10.x, so Thor falls back to FA2. `FA4=1` forces it. On one 383,399-token conversation with the edited model:
+`./muse thor serve` now starts with three settings that measured fastest on Thor: FA4 attention, BF16 prefill copies and 1,024-token prefill chunks. Set `FA4=0`, `BF16_PREFILL=0` or `BATCH_TOKENS=2048` to opt out. Spark keeps the previous defaults until someone can measure them there.
+
+**FlashAttention 4 is the biggest single change on Thor.** The pinned vLLM image ships FA4 and it runs on SM 11.0, but vLLM only selects it for compute capability 10.x, so Thor falls back to FA2. The launcher forces FA4 on Thor. On one 383,399-token conversation with the edited model:
 
 | Attention | Records recovered | First request (prefill + answer) | 256-token follow-up |
 |---|---:|---:|---:|
-| FA2 (vLLM default on Thor) | 4/4 | 511.9 s | 19.34 s (13.2 tok/s) |
-| Packed FA2 (`PACKED_DECODE=1`) | 4/4 | 503.9 s | 11.14 s (23.0 tok/s) |
-| **FA4 (`FA4=1`)** | 4/4 | **271.0 s** | **9.27 s (27.6 tok/s)** |
+| FA2 (vLLM's choice on Thor, `FA4=0`) | 4/4 | 511.9 s | 19.34 s (13.2 tok/s) |
+| Packed FA2 (`FA4=0 PACKED_DECODE=1`) | 4/4 | 503.9 s | 11.14 s (23.0 tok/s) |
+| **FA4 (default)** | 4/4 | **271.0 s** | **9.27 s (27.6 tok/s)** |
 
 FA4 uses Blackwell tensor-core instructions and groups the 16 query heads that share each KV head. One global-attention layer at 131K context prefilled a 1,024-token chunk in 18.7 ms instead of 51.7 ms, and verified 16 draft tokens in 0.66 ms instead of 4.06 ms. Outputs differed from FA2 by at most 0.0002. Four short checks (coding, retrieval, ledger, a two-turn Claude Code task) passed three times. FA4 is untested on Spark.
 
-`BATCH_TOKENS=1024 BF16_PREFILL=1` reduced a 32K retrieval request from 21.3 to 17.4 seconds (three runs each). Allow **14 GiB extra** for the BF16 copies. The first concurrent burst slowed down.
+BF16 prefill copies reduced a 32K retrieval request from 21.3 to 17.4 seconds at 1,024-token chunks (three runs each). They cost **14 GiB extra** and slow the first concurrent burst after start. With `KERNEL=marlin` they stay off.
 
-Recommended Thor launch for long sessions: `MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 FA4=1 ./muse thor serve`. `PACKED_DECODE=1` remains as an FA2 fallback; it cannot be combined with FA4. [Measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). All three switches default to off. The original agent results below predate these trials.
+For long sessions on Thor: `MODEL=abl PROFILE=parallel ./muse thor serve`. `PACKED_DECODE=1` remains as an FA2 fallback and turns FA4 off. [Measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). The original agent results below predate these defaults; reproducing them needs `FA4=0 BF16_PREFILL=0 BATCH_TOKENS=2048`.
 
 ## How it was measured
 
@@ -142,6 +144,7 @@ Keeping both weight layouts costs about 11 GiB. The old long profile also reserv
 | Marlin, default long | 20.6 GiB | 6 GiB | 26.6 GiB | — |
 | Mixed, max | 31.6 GiB | 15 GiB | 46.6 GiB | — |
 | Mixed, parallel | 31.6 GiB | 32 GiB | 63.6 GiB | — |
+| Mixed, parallel, BF16 prefill (Thor default) | 45.5 GiB | 32 GiB | 77.5 GiB | — |
 
 The sums exclude activations, graph buffers and runtime overhead. A dash means no full 34-exercise run with that reservation.
 

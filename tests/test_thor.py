@@ -42,15 +42,26 @@ class Thor(unittest.TestCase):
             ]:
                 with self.assertRaises(subprocess.CalledProcessError):
                     launch(device, **opts)
-        for device in ("thor", "spark"):
-            cmd = launch(device)[-1]
-            self.assertNotIn("thor_decode.py", " ".join(cmd))
-            self.assertNotIn("MUSE_BF16_PREFILL=1", cmd)
+        thor = launch("thor")[-1]
+        self.assertIn("MUSE_BF16_PREFILL=1", thor)
+        self.assertIn("--attention-config.flash_attn_version=4", thor)
+        self.assertEqual(thor[thor.index("--max-num-batched-tokens") + 1], "1024")
+        self.assertNotIn("thor_decode.py", " ".join(thor))
+        spark = launch("spark")[-1]
+        self.assertNotIn("MUSE_BF16_PREFILL=1", spark)
+        self.assertNotIn("--attention-config.flash_attn_version=4", spark)
+        self.assertEqual(spark[spark.index("--max-num-batched-tokens") + 1], "2048")
+        off = launch("thor", BF16_PREFILL="0", FA4="0", BATCH_TOKENS="2048")[-1]
+        self.assertNotIn("MUSE_BF16_PREFILL=1", off)
+        self.assertNotIn("--attention-config.flash_attn_version=4", off)
+        marlin = launch("thor", KERNEL="marlin")[-1]
+        self.assertNotIn("MUSE_BF16_PREFILL=1", marlin)
 
     def test_fa4(self):
         (cmd,) = launch("thor", MODEL="abl", PROFILE="parallel", BATCH_TOKENS="1024", BF16_PREFILL="1", FA4="1")
         self.assertIn("--attention-config.flash_attn_version=4", cmd)
-        self.assertNotIn("--attention-config.flash_attn_version=4", launch("thor")[-1])
+        packed = launch("thor", PACKED_DECODE="1")[-1]
+        self.assertNotIn("--attention-config.flash_attn_version=4", packed)
         for device, opts in [
             ("spark", {"FA4": "1"}),
             ("thor", {"FA4": "1", "PACKED_DECODE": "1", "BF16_PREFILL": "1"}),

@@ -25,7 +25,7 @@ Prepare the model on the GPU host as in the main README. In the repository root 
 
 ```bash
 ./muse thor vision
-PROFILE=long BATCH_TOKENS=2048 KERNEL=dual ./muse thor serve
+PROFILE=long BATCH_TOKENS=2048 KERNEL=dual BF16_PREFILL=0 FA4=0 ./muse thor serve
 # Stop the first server after the first harness run, then start the second.
 PROFILE=long BATCH_TOKENS=2048 KERNEL=marlin ./muse thor serve
 ```
@@ -44,9 +44,9 @@ Omit the exercise names for all 34. Each configuration name ends in `-pi` or `-c
 
 | Configuration prefix | GPU host settings for the published agent runs |
 |---|---|
-| stock-dual | `MODEL=stock PROFILE=long KV_GIB=18 KERNEL=dual BATCH_TOKENS=2048` |
+| stock-dual | `MODEL=stock PROFILE=long KV_GIB=18 KERNEL=dual BATCH_TOKENS=2048 BF16_PREFILL=0 FA4=0` |
 | stock-marlin | `MODEL=stock PROFILE=long KV_GIB=18 KERNEL=marlin BATCH_TOKENS=4096` |
-| abl-dual | `MODEL=abl PROFILE=long KV_GIB=18 KERNEL=dual BATCH_TOKENS=2048` |
+| abl-dual | `MODEL=abl PROFILE=long KV_GIB=18 KERNEL=dual BATCH_TOKENS=2048 BF16_PREFILL=0 FA4=0` |
 | abl-nocache | Same as abl-dual with `PREFIX_CACHE=0` |
 | qwen | Supply the separately hosted Qwen4 endpoint on port 18002. See `../results/agents/servers/qwen.json`. |
 

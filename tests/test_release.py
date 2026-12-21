@@ -41,7 +41,7 @@ class Recipe(unittest.TestCase):
             for draft, graph in ((4, 32), (7, 32), (10, 44), (15, 64)):
                 cmd = launch(device, PROFILE="parallel", MODEL="abl", DRAFT_TOKENS=str(draft))[-1]
                 for key, value in (("--max-model-len", 1048576), ("--max-num-seqs", 4),
-                                   ("--max-num-batched-tokens", 2048),
+                                   ("--max-num-batched-tokens", 1024 if device == "thor" else 2048),
                                    ("--max-cudagraph-capture-size", graph),
                                    ("--kv-cache-memory-bytes", 34359738368)):
                     self.assertEqual(cmd[cmd.index(key) + 1], str(value))

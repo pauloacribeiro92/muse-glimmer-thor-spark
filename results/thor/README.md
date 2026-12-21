@@ -14,7 +14,7 @@ One run per configuration on the edited 30B checkpoint, DFlash2 with 15 draft to
 
 The follow-up went from 13.2 to 23.0 output tokens/s (1.74×). The whole exchange saved 16.2 seconds (3.0%). The first request includes generating the answer. The second includes a small additional prompt, with 383,469 total input tokens. The API omitted cache-hit counts. Both answers matched the four lines exactly on review. The follow-up forced 256 tokens for timing only. This test measures lookup in synthetic filler. It says little about reasoning over a large codebase or accuracy at a million tokens.
 
-FA4 halved the first request and decoded at 27.6 tokens/s, 2.1x FA2. vLLM picks FA4 only for compute capability 10.x; `FA4=1` passes `--attention-config.flash_attn_version=4`. One global layer, kernel only, against a paged BF16 cache:
+FA4 halved the first request and decoded at 27.6 tokens/s, 2.1x FA2. vLLM picks FA4 only for compute capability 10.x; the launcher passes `--attention-config.flash_attn_version=4` on Thor unless `FA4=0`. One global layer, kernel only, against a paged BF16 cache:
 
 | Case | FA2 | Packed FA2 | FA4 |
 |---|---:|---:|---:|
@@ -51,18 +51,18 @@ The data also includes a single 4,096-token chunk run and the initial 32 vs 64 r
 Follow the main installation steps for Thor and the edited model. Run `./prepare.sh thor` again after updating. Prepare the vision overlay before launching. Use a dedicated idle GPU and ample memory. Start each configuration from a fresh server, stopping the first before starting the second.
 
 ```bash
-MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 PACKED_DECODE=0 ./muse thor serve
+MODEL=abl PROFILE=parallel FA4=0 ./muse thor serve
 # From a second shell after the server is ready
 python3 benchmarks/long_recall.py baseline.json 400000
 
 # After stopping the baseline
-MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 PACKED_DECODE=1 ./muse thor serve
+MODEL=abl PROFILE=parallel PACKED_DECODE=1 ./muse thor serve
 # From a second shell
 python3 benchmarks/long_recall.py candidate.json 400000
 docker logs muse15-thor 2>&1 | grep 'Muse packed FA2 decode'
 
 # FA4, after stopping the packed server
-MODEL=abl PROFILE=parallel BATCH_TOKENS=1024 BF16_PREFILL=1 FA4=1 ./muse thor serve
+MODEL=abl PROFILE=parallel ./muse thor serve   # FA4, BF16 prefill and 1,024 chunks are the defaults
 python3 benchmarks/long_recall.py fa4.json 400000
 docker logs muse15-thor 2>&1 | grep 'FlashAttention version 4'
 ```

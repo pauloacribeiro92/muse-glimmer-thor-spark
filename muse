@@ -14,9 +14,15 @@ port=${PORT:-18003}
 rows=${MARLIN_MAX_ROWS:-64}
 case $rows in 32|64|128|256|512) ;; *) echo "Invalid row cutoff" >&2; exit 2 ;; esac
 root=$PWD/.runtime
-bf16=${BF16_PREFILL:-0}
+# Thor serving defaults to the fastest measured setup: BF16 prefill copies, FA4 attention
+# and 1,024-token prefill chunks with the dual kernel. Set any switch to 0 to opt out.
+tuned=0
+[[ $platform == thor && $kernel == dual && $action == serve ]] && tuned=1
+bf16=${BF16_PREFILL:-$tuned}
 packed=${PACKED_DECODE:-0}
-fa4=${FA4:-0}
+fa4_default=$tuned
+[[ $packed == 1 ]] && fa4_default=0
+fa4=${FA4:-$fa4_default}
 case $fa4 in
  0) ;;
  1)
@@ -119,7 +125,7 @@ cmd+=("${gpu[@]}" --ipc host --ulimit memlock=-1 --ulimit stack=67108864:6710886
  -v "$root/cache/$platform-$kernel-$rows$extra:/root/.cache"
  -v "$root/overlay/muse_glimmer.py:$lib/model_executor/models/muse_glimmer.py:ro")
 case $kernel in
- dual) batch=2048 ;;
+ dual) batch=2048; ((tuned)) && batch=1024 ;;
  marlin) batch=4096 ;;
  *) echo 'KERNEL must be marlin or dual' >&2; exit 2 ;;
 esac
