@@ -13,12 +13,15 @@ trap 'docker rm "$cid" >/dev/null; rm -rf "$tmp"' EXIT
 src="$lib/model_executor"
 docker cp "$cid:$src/models/muse_glimmer.py" - | tar -xO > "$tmp/original"
 docker cp "$cid:$src/kernels/linear/nvfp4/marlin.py" - | tar -xO > "$tmp/marlin"
+docker cp "$cid:$lib/v1/attention/backends/flash_attn.py" - | tar -xO > "$tmp/flash_attn"
+patch -s --fuzz=0 -o "$tmp/flash_attn.py" "$tmp/flash_attn" < flash_attn.patch
 patch -s --fuzz=0 -o "$tmp/muse_glimmer.py" "$tmp/original" < thor.patch
 patch -s --fuzz=0 -o "$tmp/marlin.py" "$tmp/marlin" < dual.patch
 (
  cd "$tmp"
  echo 'f56d637d79895318c36384037fcdcabb3874d40c0ac5f197c2aaf3d28efdd690  muse_glimmer.py' | sha256sum -c -
- echo '0a3abc77488cdb8b50b56ed2263dc34cf8e2babea39cb37e55f72f094a53f078  marlin.py' | sha256sum -c -
+ echo '56cf40744f2fdd4fccaea3aa89b7842960878676358871197167f320f4aa15b8  flash_attn.py' | sha256sum -c -
+ echo '3dd341bd42d4f66877fee62e3f2032d1d6cecba3cfe7284a1e68aec49f2e189a  marlin.py' | sha256sum -c -
 )
 mv "$tmp/"*.py .runtime/overlay/
 if [[ $1 == thor ]]; then

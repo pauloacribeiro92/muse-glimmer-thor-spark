@@ -28,9 +28,15 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 * **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
 * **Four concurrent sessions** ran on one Thor. In a separate Claude Code test, all 68 submissions passed across four DFlash2 draft lengths.
 
+## Optional Thor tuning
+
+On edited Muse, `BATCH_TOKENS=1024 BF16_PREFILL=1` reduced a 32K retrieval request from 21.3 to 17.4 seconds versus the same batch budget without BF16 copies (three runs each). Allow **14 GiB extra** for those copies. The first concurrent burst slowed down.
+
+With experimental `PACKED_DECODE=1`, one 383,399-token conversation took 515 seconds instead of 531. Its 256-token follow-up fell from 19.34 to 11.14 seconds. Both versions recovered four synthetic records. [See the measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). Both switches default to off and require the Thor dual kernel. The original agent results below predate these trials.
+
 ## How it was measured
 
-Every time is wall clock for a coding agent to finish a whole task: CLI start, model calls, file edits, test runs and retries. One Jetson AGX Thor 128 GB in MAXN mode served one model at a time with vLLM. The agents ran on a separate host in network-isolated containers. Settings for every run: temperature 0, a 75-call budget and 8,192 output tokens per call. Muse used low reasoning effort and Qwen4 had thinking off. Server arguments for each row are in [`results/agents/servers/`](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/agents/servers).
+Each original agent timing is wall clock for a coding agent to finish a whole task: CLI start, model calls, file edits, test runs and retries. One Jetson AGX Thor 128 GB in MAXN mode served one model at a time with vLLM. The agents ran on a separate host in network-isolated containers. Settings for every run: temperature 0, a 75-call budget and 8,192 output tokens per call. Muse used low reasoning effort and Qwen4 had thinking off. Server arguments for each row are in [`results/agents/servers/`](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/agents/servers).
 
 Qwen4 is Qwen4 35B-A3B NVFP4 with 3-token MTP, on the same vLLM image. Under Claude Code it used up the call budget on 8 of the first 19 exercises, so it is compared on Pi only. That partial run stays in the results folder.
 
@@ -79,7 +85,7 @@ Per-turn screenshots for every session are in [`gallery/`](https://github.com/pa
 
 ### Mixed kernels
 
-Muse's NVFP4 feed-forward projections run fastest on Marlin with BF16 activations for small batches and on CUTLASS with FP4 activations for large ones. The mixed kernel keeps both weight layouts and picks one by row count inside a PyTorch custom operator: Marlin up to 64 rows (decode and captured CUDA graphs), CUTLASS above that (prefill). Agents resend a long prompt on every call, so prefill speed shows up in task time. Attention and the DFlash2 assistant stay on Marlin. Tensor parallelism is unsupported.
+Muse's NVFP4 feed-forward projections run fastest on Marlin with BF16 activations for small batches and on CUTLASS with FP4 activations for large ones. The mixed kernel keeps both weight layouts and picks one by row count inside a PyTorch custom operator: Marlin up to 64 rows (decode and captured CUDA graphs), CUTLASS above that (prefill). Agents resend a long prompt on every call, so prefill speed shows up in task time. By default, attention projections and the DFlash2 assistant stay on Marlin. Tensor parallelism is unsupported.
 
 The two configurations also differed in scheduler budget. Mixed used 2,048 tokens per step and Marlin used 4,096. This limit affects prefill chunking and temporary memory. Both allowed one request with a 409,600-token context. The 1.31x result includes both changes. To isolate the kernel choice, set `BATCH_TOKENS=2048` on both launches.
 
@@ -215,7 +221,7 @@ For the original comparison, per-session data, final code and full transcripts (
 
 ## Limits
 
-One machine and one run per configuration, at temperature 0. DGX Spark commands are tested for argument construction only. The 1M profile has no long-context quality run.
+The original agent benchmark used one machine and one run per configuration at temperature 0. DGX Spark commands are tested for argument construction only. The longest new retrieval test used 383,399 tokens on the parallel profile. Retrieval at the 1M limit is untested.
 
 ## Credits and scope
 

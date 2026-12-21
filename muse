@@ -14,6 +14,17 @@ port=${PORT:-18003}
 rows=${MARLIN_MAX_ROWS:-64}
 case $rows in 32|64|128|256|512) ;; *) echo "Invalid row cutoff" >&2; exit 2 ;; esac
 root=$PWD/.runtime
+bf16=${BF16_PREFILL:-0}
+packed=${PACKED_DECODE:-0}
+case "$bf16:$packed" in
+ 0:0) ;;
+ 1:0|0:1|1:1)
+  if [[ $platform != thor || $kernel != dual || $action != serve ]]; then
+   echo "BF16_PREFILL and PACKED_DECODE require ./muse thor serve with KERNEL=dual" >&2
+   exit 2
+  fi ;;
+ *) echo "BF16_PREFILL and PACKED_DECODE must be 0 or 1" >&2; exit 2 ;;
+esac
 gpu=()
 case $platform in
  thor)
@@ -71,10 +82,31 @@ if [[ ${DRY_RUN:-0} != 1 ]]; then
   echo "Run ./muse $platform vision first" >&2; exit 1
  fi
 fi
+extra=""
+if [[ $bf16 == 1 ]]; then
+ extra+=-bf16
+ cmd+=(-e MUSE_BF16_PREFILL=1)
+fi
+if [[ $packed == 1 ]]; then
+ extra+=-packed
+ for f in overlay/flash_attn.py thor_decode.py; do
+  path="$root/$f"
+  if [[ $f == thor_decode.py ]]; then path="$PWD/$f"; fi
+  cmd+=(-v "$path:$lib/v1/attention/backends/${f##*/}:ro")
+ done
+ cmd+=(-e MUSE_PACKED_DECODE=1)
+fi
+if [[ -n $extra && ${DRY_RUN:-0} != 1 ]]; then
+ (cd "$root/overlay" && sha256sum --quiet -c - <<'DIGESTS'
+3dd341bd42d4f66877fee62e3f2032d1d6cecba3cfe7284a1e68aec49f2e189a  marlin.py
+56cf40744f2fdd4fccaea3aa89b7842960878676358871197167f320f4aa15b8  flash_attn.py
+DIGESTS
+ ) || { echo "Re-run ./prepare.sh thor for the updated overlays" >&2; exit 1; }
+fi
 cmd+=("${gpu[@]}" --ipc host --ulimit memlock=-1 --ulimit stack=67108864:67108864
  -e TORCH_CUDA_ARCH_LIST="$cc" -e FLASHINFER_CUDA_ARCH_LIST="${cc}a" -e MAX_JOBS=4
  -e VLLM_USE_RUST_FRONTEND=0 -e EXPECT_CC="$cc" -e MUSE_MARLIN_MAX_ROWS="$rows"
- -v "$root/cache/$platform-$kernel-$rows:/root/.cache"
+ -v "$root/cache/$platform-$kernel-$rows$extra:/root/.cache"
  -v "$root/overlay/muse_glimmer.py:$lib/model_executor/models/muse_glimmer.py:ro")
 case $kernel in
  dual) batch=2048 ;;
@@ -82,7 +114,7 @@ case $kernel in
  *) echo 'KERNEL must be marlin or dual' >&2; exit 2 ;;
 esac
 batch=${BATCH_TOKENS:-$batch}
-case $batch in 2048|4096) ;; *) echo "BATCH_TOKENS must be 2048 or 4096" >&2; exit 2 ;; esac
+case $batch in 1024|2048|4096) ;; *) echo "BATCH_TOKENS must be 1024, 2048 or 4096" >&2; exit 2 ;; esac
 case ${PREFIX_CACHE:-1} in
  1) cache=--enable-prefix-caching ;;
  0) cache=--no-enable-prefix-caching ;;
