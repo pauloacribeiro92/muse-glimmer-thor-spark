@@ -32,7 +32,7 @@ A launcher, vLLM patches and an agent benchmark for Meta's Muse Glimmer 1.5 30B 
 
 ## Results
 
-All results come from one Jetson AGX Thor 128 GB (MAXN). The agents ran on a separate host in network-isolated containers at temperature 0, with a 75-call budget and 8,192 output tokens per call. Unless noted, Muse used low reasoning effort and Qwen4 had thinking off. Muse rows predate FP8 KV, which only speeds up prefill. Qwen4 is Qwen4 35B-A3B NVFP4 with 3-token MTP on the same vLLM image. Muse rows use the [edited checkpoint](#install).
+All results come from one Jetson AGX Thor 128 GB (MAXN). The agents ran on a separate host in network-isolated containers at temperature 0, with a 75-call budget and 8,192 output tokens per call. Unless noted, Muse used low reasoning effort and Qwen4 had thinking off. Qwen4 is Qwen4 35B-A3B NVFP4 with 3-token MTP on the same vLLM image. Muse rows use the [edited checkpoint](#install).
 
 ### Long context
 
@@ -45,21 +45,32 @@ One 383,399-token prompt with four records hidden in it:
 
 The FA4 FP8 row is the median of four runs over three different documents (215.6 to 218.7 s, 27.3 to 33.5 tok/s). All four recovered every record.
 
+### Agent work on a long archive
+
+Claude Code gets an operations archive as its first prompt, then makes a change over three turns. The first call reads the whole archive cold.
+
+| Archive | Cold first call | Turns 1 / 2 / 3 | Prefix cache hits | Tests and policy checks |
+|---|---:|---:|---:|---|
+| 409,600 tokens | 243.6 s | 282 / 42 / 27 s | 94.7% | pass, every turn |
+| 262,144 tokens | 131.5 s | 169 / 46 / 23 s | 95.6% | pass, every turn |
+
+With BF16 attention the same cold calls took 310.2 s and 152.9 s ([data](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/results/thor/archive-fp8.json)).
+
 ### Aider Polyglot, Python
 
 The 34 Python exercises of [Aider Polyglot](https://github.com/Aider-AI/polyglot-benchmark) (commit `7e0611e`), one session each with a 600 s limit. Grading restores the original tests and runs them offline.
 
 | Model · agent | Passed | Total time | Median per exercise | Model calls |
 |---|---:|---:|---:|---:|
-| Muse · Pi 1.10.0 | 34/34 | 11.2 min | 17.9 s | 141 |
-| Muse · Claude Code 2.1.353 | 34/34 | 13.5 min | 24.2 s | 144 |
+| Muse · Pi 1.10.0 | 34/34 | 11.4 min | 17.3 s | 146 |
+| Muse · Claude Code 2.1.353 | 34/34 | 13.9 min | 22.4 s | 147 |
 | Qwen4 35B-A3B · Pi 1.10.0 | 26/34 | 54.4 min | 51.6 s | 708 |
 
-On the same exercises Muse passed 8 more (exact McNemar p = 0.008) and finished 4.1x faster ([stats](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/results/agents/stats.txt)). Under Claude Code, Qwen4 used up the call budget on 8 of the first 19 exercises, so it is compared on Pi only.
+On the same exercises Muse passed 8 more (exact McNemar p = 0.008) and finished about 4.1x faster ([stats](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/blob/main/results/agents/stats.txt)). Under Claude Code, Qwen4 used up the call budget on 8 of the first 19 exercises, so it is compared on Pi only.
 
 ### Multi-turn builds
 
-Each build is three user turns in one session.
+Each build is three user turns in one session, run before FP8 attention (prompts here are short, so FP8 changes little).
 
 | Build | Muse · Pi | Muse · Claude Code | Qwen4 · Pi |
 |---|---:|---:|---:|

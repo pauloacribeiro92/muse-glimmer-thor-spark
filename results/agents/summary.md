@@ -5,6 +5,8 @@ Cache columns cover only sessions with counters. Calls and output include failed
 | Config | Passed | Total wall | Median per exercise | Calls | Cache reuse | Uncached prompt tokens | Sessions with counters | Output tokens | Failed sessions |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | abl-dual-claude | 34/34 | 15.7 min | 26.6 s | 143 | 91.4% | 242,368 | 34/34 | 44,635 | 0 |
+| abl-fp8-claude | 34/34 | 13.9 min | 22.4 s | 147 | 91.4% | 287,840 | 34/34 | 43,617 | 0 |
+| abl-fp8-pi | 34/34 | 11.4 min | 17.3 s | 146 | 78.2% | 146,449 | 34/34 | 38,278 | 0 |
 | abl-tuned-claude | 34/34 | 13.5 min | 24.2 s | 144 | 91.3% | 247,747 | 34/34 | 44,044 | 0 |
 | abl-tuned-pi | 34/34 | 11.2 min | 17.9 s | 141 | 75.9% | 153,346 | 34/34 | 38,099 | 0 |
 | qwen-claude | 12/19 | 40.5 min | 59.5 s | 683 | 90.4% | 169,488 | 11/19 | 135,508 | 8 |
