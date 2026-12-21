@@ -26,8 +26,8 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 * **Thor defaults in agent work:** with FA4, BF16 prefill and 1,024-token chunks, Claude Code finished Polyglot in 13.5 min instead of 15.7 (1.16x, 95% CI 1.07 to 1.26, same weights) and Pi in 11.2 min. Still 34/34.
 * **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
-* **Memory on Thor** — The mixed MLP adds about 11 GiB over Marlin. BF16 prefill copies add another 13.96 GiB. With the current Thor settings, the long profile reserves about 51.5 GiB for weights and KV combined, compared with 38.6 GiB for the original Marlin long profile.
-* **Long context on Thor** — The first 383,399-token request took 271.0 s with FA4 and 511.9 s with FA2, including the answer. Both recovered all four records. A separate 256-token follow-up ran at 27.6 and 13.2 tokens/s respectively.
+* **Memory on Thor:** The mixed MLP adds about 11 GiB over Marlin. BF16 prefill copies add another 13.96 GiB. With the current Thor settings, the long profile reserves about 51.5 GiB for weights and KV combined, compared with 38.6 GiB for the original Marlin long profile.
+* **Long context on Thor:** The first 383,399-token request took 271.0 s with FA4 and 511.9 s with FA2, including the answer. Both recovered all four records. A separate 256-token follow-up ran at 27.6 and 13.2 tokens/s respectively.
 * **Four concurrent sessions** ran on one Thor. In a separate Claude Code test, all 68 submissions passed across four DFlash2 draft lengths.
 
 ## Thor tuning, on by default
