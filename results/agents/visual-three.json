@@ -76,6 +76,86 @@
   }
  },
  {
+  "config": "abl-tuned-claude",
+  "ok": true,
+  "calls": 23,
+  "tools": 24,
+  "output": 9380,
+  "prompt": 570422,
+  "http_s": 151.217,
+  "turns_s": [
+   64.494,
+   48.394,
+   41.409
+  ],
+  "wall_s": 154.297,
+  "hits": 553216,
+  "queries": 570422,
+  "preemptions": 0,
+  "cache_pct": 97.0,
+  "uncached": 17206,
+  "render": {
+   "step1": {
+    "errors": []
+   },
+   "step2": {
+    "toggle": true,
+    "errors": [
+     "THREE.BufferGeometry.computeBoundingSphere(): Computed radius is NaN. The \"position\" attribute is likely to have NaN values. BufferGeometry"
+    ]
+   },
+   "step3": {
+    "toggle": true,
+    "drawCalls": 40,
+    "resized": [
+     900,
+     700
+    ],
+    "errors": [
+     "THREE.BufferGeometry.computeBoundingSphere(): Computed radius is NaN. The \"position\" attribute is likely to have NaN values. BufferGeometry"
+    ]
+   }
+  }
+ },
+ {
+  "config": "abl-tuned-pi",
+  "ok": true,
+  "calls": 17,
+  "tools": 17,
+  "output": 10328,
+  "prompt": 204513,
+  "http_s": 148.616,
+  "turns_s": [
+   65.976,
+   47.211,
+   39.821
+  ],
+  "wall_s": 153.008,
+  "hits": 183552,
+  "queries": 204513,
+  "preemptions": 0,
+  "cache_pct": 89.8,
+  "uncached": 20961,
+  "render": {
+   "step1": {
+    "errors": []
+   },
+   "step2": {
+    "toggle": true,
+    "errors": []
+   },
+   "step3": {
+    "toggle": true,
+    "drawCalls": 40,
+    "resized": [
+     900,
+     700
+    ],
+    "errors": []
+   }
+  }
+ },
+ {
   "config": "qwen-pi",
   "ok": true,
   "calls": 19,

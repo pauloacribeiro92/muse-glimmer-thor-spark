@@ -18,11 +18,12 @@ vLLM patches, a launcher and an end-to-end agent benchmark for Meta's Muse Glimm
 
 [![Muse and Qwen4 building the same 3D scene and dashboard under Pi, side by side](gallery/muse-vs-qwen4-builds.gif)](gallery/muse-vs-qwen4-builds.mp4)
 
-*Same prompts, same harness (Pi), same Thor. Left: Muse. Right: Qwen4 35B-A3B NVFP4. Click for the full-resolution MP4.*
+*Same prompts, same harness (Pi), same Thor. Left: Muse with the Thor defaults. Right: Qwen4 35B-A3B NVFP4. Click for the full-resolution MP4.*
 
 ## Results at a glance
 
 * **Aider Polyglot, 34 Python exercises:** Muse passed 34/34 in 13.3 min. Qwen4 passed 26/34 in 54.4 min (p = 0.008, 4.1x slower).
+* **Thor defaults in agent work:** with FA4, BF16 prefill and 1,024-token chunks, Claude Code finished Polyglot in 13.5 min instead of 15.7 (1.16x, 95% CI 1.07 to 1.26, same weights) and Pi in 11.2 min. Still 34/34.
 * **Mixed Marlin/CUTLASS configuration** finished 1.31x faster than Marlin alone at the same score. Batch limits differed.
 * **Prefix cache:** turning it off made 3-turn builds 1.9x to 3.0x slower.
 * **Memory:** the mixed kernel costs about 11 GiB. Reducing the long profile’s KV reservation from 18 to 6 GiB saves 12 GiB. Mixed weights plus KV now total about 1 GiB less than the original Marlin configuration.
@@ -45,7 +46,7 @@ FA4 uses Blackwell tensor-core instructions and groups the 16 query heads that s
 
 BF16 prefill copies reduced a 32K retrieval request from 21.3 to 17.4 seconds at 1,024-token chunks (three runs each). They cost **14 GiB extra** and slow the first concurrent burst after start. With `KERNEL=marlin` they stay off.
 
-For long sessions on Thor: `MODEL=abl PROFILE=parallel ./muse thor serve`. `PACKED_DECODE=1` remains as an FA2 fallback and turns FA4 off. [Measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). The original agent results below predate these defaults; reproducing them needs `FA4=0 BF16_PREFILL=0 BATCH_TOKENS=2048`.
+For long sessions on Thor: `MODEL=abl PROFILE=parallel ./muse thor serve`. `PACKED_DECODE=1` remains as an FA2 fallback and turns FA4 off. [Measurements, tradeoffs and reproduction commands](https://github.com/pauloacribeiro92/muse-glimmer-thor-spark/tree/main/results/thor). Rows marked "Thor defaults" below were rerun with these settings on the edited model. The other agent rows predate them; reproducing those needs `FA4=0 BF16_PREFILL=0 BATCH_TOKENS=2048`.
 
 ## How it was measured
 
@@ -59,6 +60,8 @@ The [Aider Polyglot](https://github.com/Aider-AI/polyglot-benchmark) Python set 
 
 | Model, kernels · harness | Passed | Total time | Median per exercise | Model calls |
 |---|---:|---:|---:|---:|
+| Muse edited, Thor defaults · Pi 1.10.0 | 34/34 | 11.2 min | 17.9 s | 141 |
+| Muse edited, Thor defaults · Claude Code 2.1.353 | 34/34 | 13.5 min | 24.2 s | 144 |
 | Muse, mixed · Pi 1.10.0 | 34/34 | 13.3 min | 21.8 s | 162 |
 | Muse edited, mixed · Claude Code 2.1.353 | 34/34 | 15.7 min | 26.6 s | 143 |
 | Muse, mixed · Claude Code | 34/34 | 15.8 min | 25.3 s | 144 |
@@ -73,6 +76,8 @@ Paired over the same exercises ([stats](https://github.com/pauloacribeiro92/muse
 | Mixed vs Marlin only, Claude Code | 34 vs 34 | 1.31x (1.09 to 1.60), faster on 29 of 34 |
 | Stock vs edited weights, Claude Code | 34 vs 34 | 0.99x (0.84 to 1.14) |
 | Pi vs Claude Code, Muse mixed | 34 vs 34 | 1.19x (0.94 to 1.45) |
+| Thor defaults vs mixed, edited weights, Claude Code | 34 vs 34 | 1.16x (1.07 to 1.26), faster on 25 of 34 |
+| Thor defaults (edited) vs mixed (stock), Pi | 34 vs 34 | 1.18x (1.00 to 1.46), faster on 21 of 34 |
 
 Seven Qwen4 Pi sessions ended without a final response or timed out. One left a passing solution. All 34 attempts count toward time and all final workspaces were graded.
 
@@ -80,13 +85,13 @@ Seven Qwen4 Pi sessions ended without a final response or timed out. One left a 
 
 Each build is three user turns in one continued session.
 
-| Build | Muse · Pi | Muse · Claude Code | Muse Marlin · Claude Code | Qwen4 · Pi |
-|---|---:|---:|---:|---:|
-| 3D island in Three.js: scene, then animation and day/night, then orbit controls | 160 s | 258 s, turn 3 broke | 249 s | 147 s |
-| Weather dashboard: page, then saved dark mode and SVG chart, then 390 px layout | 173 s | 261 s | 225 s | 199 s |
-| Box-office app: seat holds, then confirm/cancel, then races and a report | 149 s | 148 s | 187 s | not run |
+| Build | Muse Thor defaults · Pi | Muse Thor defaults · Claude Code | Muse · Pi | Muse · Claude Code | Muse Marlin · Claude Code | Qwen4 · Pi |
+|---|---:|---:|---:|---:|---:|---:|
+| 3D island in Three.js: scene, then animation and day/night, then orbit controls | 153 s | 154 s | 160 s | 258 s, turn 3 broke | 249 s | 147 s |
+| Weather dashboard: page, then saved dark mode and SVG chart, then 390 px layout | 211 s | 202 s | 173 s | 261 s | 225 s | 199 s |
+| Box-office app: seat holds, then confirm/cancel, then races and a report | 123 s | 110 s | 149 s | 148 s | 187 s | not run |
 
-Short builds without tests are close. The gap opens on tasks with tests, where Qwen4 loops. In turn 3 of the 3D build, stock Muse under Claude Code imported a Three.js helper that was not vendored, so the page fails to load. The other scenes stayed under 60 draw calls with no console errors. Every dashboard kept its theme across reload, drew an SVG chart and had no horizontal scroll at 390 px. Every box-office submission passed 27/27 acceptance checks and its own tests. All Muse versions failed one review probe: a hold that expires during a lock wait still sells the seat twice.
+Each build ran once, so single-build differences of 10 to 40 s are within run-to-run spread: the Pi dashboard was slower with the Thor defaults, the Claude Code builds were all faster. Short builds without tests are close. The gap opens on tasks with tests, where Qwen4 loops. In turn 3 of the 3D build, stock Muse under Claude Code imported a Three.js helper that was not vendored, so the page fails to load. The other scenes stayed under 60 draw calls. All but one had no console errors: the Thor-defaults Claude Code scene logs a Three.js NaN bounding-sphere error from turn 2 but renders correctly. Every dashboard kept its theme across reload, drew an SVG chart and had no horizontal scroll at 390 px. Every box-office submission passed 27/27 acceptance checks and its own tests. All Muse versions failed one review probe: a hold that expires during a lock wait still sells the seat twice.
 
 ![3D island after each turn, one row per configuration](gallery/three-sheet.png)
 

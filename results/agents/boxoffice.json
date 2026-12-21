@@ -42,6 +42,48 @@
   "render": null
  },
  {
+  "config": "abl-tuned-claude",
+  "ok": true,
+  "calls": 15,
+  "tools": 18,
+  "output": 8632,
+  "prompt": 359834,
+  "http_s": 104.039,
+  "turns_s": [
+   27.802,
+   32.405,
+   50.127
+  ],
+  "wall_s": 110.334,
+  "hits": 341760,
+  "queries": 359834,
+  "preemptions": 0,
+  "cache_pct": 95.0,
+  "uncached": 18074,
+  "render": null
+ },
+ {
+  "config": "abl-tuned-pi",
+  "ok": true,
+  "calls": 26,
+  "tools": 31,
+  "output": 10094,
+  "prompt": 316022,
+  "http_s": 114.894,
+  "turns_s": [
+   22.86,
+   42.96,
+   57.065
+  ],
+  "wall_s": 122.885,
+  "hits": 294656,
+  "queries": 316022,
+  "preemptions": 0,
+  "cache_pct": 93.2,
+  "uncached": 21366,
+  "render": null
+ },
+ {
   "config": "stock-dual-claude",
   "ok": true,
   "calls": 28,

@@ -107,12 +107,18 @@ class Recipe(unittest.TestCase):
 
     def test_manifests(self):
         manifests = list((ROOT / "results/agents/servers").glob("*.json"))
-        self.assertEqual(len(manifests), 5)
+        self.assertEqual(len(manifests), 6)
         for path in manifests:
             manifest = json.loads(path.read_text())
             args = manifest["args"]
             self.assertEqual(args[0], "serve")
-            if path.stem != "qwen":
+            if path.stem == "abl-tuned":
+                # Production service with the Thor defaults: 32 GiB KV, 1,024-token chunks, FA4.
+                self.assertEqual(args[args.index("--kv-cache-memory-bytes") + 1], "34359738368")
+                self.assertEqual(args[args.index("--max-num-batched-tokens") + 1], "1024")
+                self.assertIn("--attention-config.flash_attn_version=4", args)
+                self.assertIn("MUSE_BF16_PREFILL=1", manifest["env"])
+            elif path.stem != "qwen":
                 self.assertEqual(args[args.index("--kv-cache-memory-bytes") + 1], "19327352832")
                 batch = "4096" if path.stem == "stock-marlin" else "2048"
                 self.assertEqual(args[args.index("--max-num-batched-tokens") + 1], batch)
