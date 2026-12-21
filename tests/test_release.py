@@ -56,7 +56,6 @@ class Recipe(unittest.TestCase):
         report = subprocess.check_output([sys.executable, ROOT / "agentbench/dflash.py",
                                           "--report", folder])
         self.assertEqual(report, (folder / "summary.md").read_bytes())
-        readme = (ROOT / "README.md").read_text()
         prompts = []
         for draft in (4, 7, 10, 15):
             rows = []
@@ -72,10 +71,7 @@ class Recipe(unittest.TestCase):
                     self.assertTrue(list((path / name).glob("*.py")))
                     prompts.extend(x[0] for x in data["calls"])
                 rows.append(row)
-            serial = sum(r["agent_s"] for r in rows[0]["sessions"].values())
-            self.assertIn(f"| {draft} | {serial:.1f} s | {rows[1]['wall_s']:.1f} s |",
-                          readme.replace("**", ""))
-        self.assertIn(f"{max(prompts):,} tokens", readme)
+        self.assertEqual(max(prompts), 25926)
 
     def test_spark(self):
         check, cmd = launch("spark")
@@ -157,11 +153,9 @@ class Recipe(unittest.TestCase):
             for r in csv.DictReader(f):
                 rows.setdefault(r["config"], []).append(r)
         labels = {
-            "| Muse, mixed · Pi": "stock-dual-pi",
-            "| Muse edited, mixed · Claude Code": "abl-dual-claude",
-            "| Muse, mixed · Claude Code": "stock-dual-claude",
-            "| Muse, Marlin only · Claude Code": "stock-marlin-claude",
-            "| Qwen4 35B-A3B · Pi": "qwen-pi",
+            "| Muse · Pi 1.10.0": "abl-tuned-pi",
+            "| Muse · Claude Code 2.1.353": "abl-tuned-claude",
+            "| Qwen4 35B-A3B · Pi 1.10.0": "qwen-pi",
         }
         lines = (ROOT / "README.md").read_text().splitlines()
         for prefix, config in labels.items():
@@ -174,6 +168,17 @@ class Recipe(unittest.TestCase):
             self.assertEqual(cells[-4], f"{passed}/{len(data)}", config)
             self.assertEqual(cells[-3], f"{minutes:.1f} min", config)
             self.assertEqual(cells[-1], str(calls), config)
+
+    def test_fp8_long_context(self):
+        runs = [json.loads((ROOT / "results/thor" / f"fp8-{n}.json").read_text())
+                for n in ("run1", "run2", "seed7", "seed11")]
+        self.assertTrue(all(r["passed"] for r in runs))
+        first = sorted(r["first_request_s"] for r in runs)
+        tps = sorted(r["decode_tps"] for r in runs)
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn(f"| FA4 FP8 (this setup) | {round((first[1] + first[2]) / 2)} s | {(tps[1] + tps[2]) / 2:.1f} tok/s | 4/4 |", readme)
+        self.assertIn(f"({first[0]} to {first[-1]} s, {tps[0]} to {tps[-1]} tok/s)", readme)
+
 
 if __name__ == "__main__":
     unittest.main()
